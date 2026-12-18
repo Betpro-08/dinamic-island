@@ -47,6 +47,10 @@ data class IslandNotif(
     val fot: FotCard? = null,
     /** Resumen del tiempo. */
     val wx: Forecast? = null,
+    /** Aviso de Loomy (Pausa). */
+    val pet: PetCard? = null,
+    /** «Nuevo día de estudio» (Pausa): tarjeta con sub-islas para elegir horarios. */
+    val study: StudyCard? = null,
 )
 
 interface IslandActions {
@@ -62,6 +66,10 @@ interface IslandActions {
     fun onSwipeEnd(dx: Float, dismiss: Boolean) {}
     /** En el modo reloj se ha elegido otra píldora (hora o tiempo). */
     fun onClockPillChanged(weather: Boolean) {}
+    /** Tarjeta de estudio: añadir un intervalo (null = añadido; si no, el error). */
+    fun onStudyAdd(startMin: Int, endMin: Int): String? = "Pausa no está conectada"
+    fun onStudyRemind(min: Int) {}
+    fun onStudyFinished() {}
 }
 
 /** Qué muestra la isla: compacta (música), expandida (música) o una notificación. */
@@ -180,6 +188,27 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
             postDelayed(this, 1000 - System.currentTimeMillis() % 1000 + 20)
         }
     }
+
+    // --- Pausa: aviso de Loomy ---
+    private val pet = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+    private val pImg = ImageView(ctx)
+    private val pCol = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+    private val pApp = TextView(ctx)
+    private val pTitle = TextView(ctx)
+    private val pText = TextView(ctx)
+    private val pBar = HealthBar(ctx)
+    private val pPct = TextView(ctx)
+
+    // --- Pausa: nuevo día de estudio (cabecera en la isla y sub-islas debajo) ---
+    private val studyHost = object : StudyHost {
+        override fun studyAdd(startMin: Int, endMin: Int) = actions.onStudyAdd(startMin, endMin)
+        override fun studyRemind(min: Int) = actions.onStudyRemind(min)
+        override fun studyFinished() = actions.onStudyFinished()
+        override fun studyAbsorb() = gulp()
+        override fun studyPillCenter() = pill.top + pill.height / 2f
+    }
+    private val study = StudyUi(ctx, studyHost)
+    private var gulpAnim: ValueAnimator? = null
 
     private val nIcon = RoundArtView(ctx)
     private val nApp = TextView(ctx)
@@ -303,6 +332,10 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         buildMatch(ctx)
         buildEvent(ctx)
         buildWeather(ctx)
+        buildPet(ctx)
+        notif.addView(study.head, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        addView(study.subs, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        clipChildren = false; clipToPadding = false
         notif.isClickable = true
         notif.setOnClickListener { actions.onNotifTapped() }
         setOnTouchListener { _, e ->
@@ -375,6 +408,7 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         val p = c.dpi(18)
         expanded.setPadding(p, c.dpi(16), p, c.dpi(14))
         expanded.layoutParams = FrameLayout.LayoutParams(expandedW, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        (study.subs.layoutParams as? LayoutParams)?.let { it.width = expandedW; study.subs.layoutParams = it }
         gen++; anim?.cancel(); morphing = false
         pill.scaleX = 1f; pill.scaleY = 1f; pill.alpha = 1f
         setLayerInstant(layer)
@@ -435,6 +469,31 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         val lp = pill.layoutParams as LayoutParams
         lp.width = w; lp.height = h
         pill.layoutParams = lp
+        placeSubs(h)
+    }
+
+    /** Las sub-islas cuelgan justo debajo de la isla. */
+    private fun placeSubs(h: Int) {
+        val lp = study.subs.layoutParams as? LayoutParams ?: return
+        val top = h + context.dpi(10)
+        if (lp.topMargin != top) { lp.topMargin = top; study.subs.layoutParams = lp }
+    }
+
+    /** La isla se «traga» una sub-isla: un latido corto. */
+    private fun gulp() {
+        gulpAnim?.cancel()
+        gulpAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 240
+            addUpdateListener {
+                if (morphing) return@addUpdateListener
+                val k = 1f + 0.05f * kotlin.math.sin(Math.PI * (it.animatedValue as Float)).toFloat()
+                pill.scaleX = k; pill.scaleY = k
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) { if (!morphing) { pill.scaleX = 1f; pill.scaleY = 1f } }
+            })
+            start()
+        }
     }
 
     private fun measureNotif(): Int {
@@ -478,6 +537,7 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
     /** Vuelve al estado de reposo (compacta) al quitar la ventana. */
     fun reset() {
         gen++; anim?.cancel(); enterAnim?.cancel(); morphing = false
+        study.hideSubsNow()
         pill.scaleX = 1f; pill.scaleY = 1f; pill.alpha = 1f
         if (layer == Layer.EXPANDED) actions.onExpandedChanged(false)
         setLayerInstant(Layer.COMPACT)
@@ -542,6 +602,8 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         setLayerInstant(to)
         // nunca dejar la tarjeta vacía: si su entrada no está en marcha, se muestra entera
         if (to == Layer.NOTIF && enterAnim?.isRunning != true) notifEnter(1f)
+        // tarjeta de estudio: con la isla ya abierta salen sus sub-islas
+        if (to == Layer.NOTIF && study.active && study.head.visibility == VISIBLE) study.showSubs(isAttachedToWindow)
     }
 
     /**
@@ -556,6 +618,8 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         layer = to
         morphing = true
         pill.scaleX = 1f; pill.scaleY = 1f
+        gulpAnim?.cancel()
+        if (to != Layer.NOTIF || viaBall) study.hideSubsNow()
         if (to == Layer.COMPACT) setCompactWidth(compactTargetW)
         if (!animate || !isAttachedToWindow) {
             atBall?.invoke(); finish(to); if (to == Layer.NOTIF) { enterAnim?.cancel(); notifEnter(1f) }; done?.invoke(); return
@@ -653,6 +717,7 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         val g = ++gen
         anim?.cancel(); widthAnim?.cancel()
         morphing = true
+        study.hideSubsNow()
         if (!isAttachedToWindow) { done(); return }
         toBall(g) {
             anim = ValueAnimator.ofFloat(1f, 0f).apply {
@@ -684,11 +749,17 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
             e.kind in setOf(FotKind.GOAL, FotKind.KICK_OFF, FotKind.HALF_TIME, FotKind.SECOND_HALF, FotKind.EXTRA_TIME, FotKind.PENALTIES, FotKind.FULL_TIME)
         val eventCard = e != null && !scoreCard && (e.kind == FotKind.RED_CARD || e.kind == FotKind.PENALTY_MISSED)
         val weather = n.wx != null
-        notifRow.visibility = if (scoreCard || eventCard || weather) GONE else VISIBLE
-        match.visibility = if (scoreCard && !weather) VISIBLE else GONE
-        event.visibility = if (eventCard && !weather) VISIBLE else GONE
-        wx.visibility = if (weather) VISIBLE else GONE
-        if (weather) fillWeather(n.wx!!) else if (scoreCard) fillMatch(f!!) else if (eventCard) fillEvent(f!!)
+        val petCard = n.pet != null && !weather
+        val studyCard = n.study != null
+        val own = weather || petCard || studyCard
+        notifRow.visibility = if (scoreCard || eventCard || own) GONE else VISIBLE
+        match.visibility = if (scoreCard && !own) VISIBLE else GONE
+        event.visibility = if (eventCard && !own) VISIBLE else GONE
+        wx.visibility = if (weather && !studyCard) VISIBLE else GONE
+        pet.visibility = if (petCard && !studyCard) VISIBLE else GONE
+        if (studyCard) { study.head.visibility = VISIBLE; study.bind(n.study!!) } else study.clear()
+        if (studyCard) Unit
+        else if (weather) fillWeather(n.wx!!) else if (petCard) fillPet(n) else if (scoreCard) fillMatch(f!!) else if (eventCard) fillEvent(f!!)
         notif.layoutParams = FrameLayout.LayoutParams(expandedW, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
         if (!notifShowing) notifEnter(0f)
     }
@@ -839,6 +910,8 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
             mDetail.alpha = t2; mDetail.translationY = (1f - t2) * d * 0.3f
         }
         if (wx.visibility == VISIBLE) weatherEnter(p)
+        if (pet.visibility == VISIBLE) petEnter(p)
+        if (study.head.visibility == VISIBLE) study.enter(p)
         if (event.visibility == VISIBLE) {
             val c = seg(p, 0f, 0.7f)
             val k = 0.4f + 0.6f * ease(c) + 0.12f * kotlin.math.sin(Math.PI * c).toFloat()
@@ -1268,4 +1341,63 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         }
     }
 
+    // ------------------------------------------------------------ Pausa: aviso de Loomy
+
+    private fun buildPet(ctx: Context) {
+        pet.addView(pImg, LinearLayout.LayoutParams(ctx.dpi(76), ctx.dpi(76)))
+        pApp.setTextColor(0xCCFFFFFF.toInt()); pApp.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        pApp.typeface = Typeface.DEFAULT_BOLD; pApp.letterSpacing = 0.12f
+        pTitle.setTextColor(Color.WHITE); pTitle.typeface = Typeface.DEFAULT_BOLD; pTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
+        pText.setTextColor(0xE6FFFFFF.toInt()); pText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+        pTitle.maxLines = 1; pText.maxLines = 2
+        for (t in listOf(pApp, pTitle, pText)) t.ellipsize = TextUtils.TruncateAt.END
+        pCol.addView(pApp); pCol.addView(pTitle); pCol.addView(pText)
+        val hb = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        hb.addView(pBar, LinearLayout.LayoutParams(0, ctx.dpi(8), 1f))
+        pPct.setTextColor(Color.WHITE); pPct.typeface = Typeface.DEFAULT_BOLD; pPct.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+        hb.addView(pPct, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = ctx.dpi(10) })
+        pCol.addView(hb, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = ctx.dpi(8) })
+        pet.addView(pCol, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = ctx.dpi(12) })
+        pet.setPadding(ctx.dpi(12), ctx.dpi(12), ctx.dpi(20), ctx.dpi(14))
+        pet.visibility = GONE
+        notif.addView(pet, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    }
+
+    private fun fillPet(n: IslandNotif) {
+        val p = n.pet ?: return
+        pImg.setImageBitmap(p.pet)
+        pApp.text = "PAUSA · AHORA"
+        pTitle.text = n.title
+        pText.text = n.text
+        pText.visibility = if (n.text.isBlank()) GONE else VISIBLE
+        val hasHealth = p.health >= 0
+        (pBar.parent as View).visibility = if (hasHealth) VISIBLE else GONE
+        pBar.value = p.health.coerceIn(0, 100) / 100f
+        pBar.color = p.color
+        pPct.text = "${p.health} %"
+    }
+
+    private fun petEnter(p: Float) {
+        val d = context.dp(22f)
+        // Loomy entra dando un saltito
+        val c = seg(p, 0f, 0.6f)
+        val k = 0.35f + 0.65f * ease(c) + 0.16f * kotlin.math.sin(Math.PI * c).toFloat()
+        pImg.scaleX = k; pImg.scaleY = k; pImg.alpha = ease(seg(p, 0f, 0.25f))
+        pImg.translationY = -d * 0.5f * kotlin.math.sin(Math.PI * seg(p, 0.25f, 0.8f)).toFloat()
+        for ((i, v) in listOf(pApp, pTitle, pText).withIndex()) {
+            val t = ease(seg(p, 0.1f + i * 0.07f, 0.6f + i * 0.07f))
+            v.alpha = t; v.translationX = (1f - t) * d * 0.6f
+        }
+        val b = ease(seg(p, 0.4f, 1f))
+        pBar.frac = b
+        pPct.alpha = ease(seg(p, 0.5f, 0.9f))
+    }
+
+    /** La tarjeta de estudio ya tiene la imagen de Loomy que acaba de mandar Pausa. */
+    fun setStudyPet(b: Bitmap?) = study.setPet(b)
+    val studyEditing get() = study.editing
+    internal val studyUi get() = study
+
+    /** Cierre especial de la tarjeta de estudio (p. ej. desde las pruebas). */
+    fun closeStudy() = study.specialClose()
 }

@@ -32,7 +32,8 @@ class MediaListenerService : NotificationListenerService() {
         registerReceiver(unlockReceiver, android.content.IntentFilter().apply {
             addAction(android.content.Intent.ACTION_USER_PRESENT); addAction(android.content.Intent.ACTION_SCREEN_ON)
         }, RECEIVER_NOT_EXPORTED)
-        main.postDelayed({ maybeMorningWeather("servicio iniciado") }, 1500)
+        main.postDelayed({ maybeDaily("servicio iniciado") }, 1500)
+        Prefs.pausaSnooze(this).takeIf { it > 0 }?.let { scheduleDailyCheck(it) }
         Morning.schedulePrefetch(this)
         Persistent.update(this)
         val m = getSystemService(MediaSessionManager::class.java)
@@ -58,7 +59,7 @@ class MediaListenerService : NotificationListenerService() {
 
     private fun cleanup() {
         runCatching { unregisterReceiver(unlockReceiver) }
-        main.removeCallbacks(wxRetry); wxBusy = false
+        main.removeCallbacks(wxRetry); main.removeCallbacks(dailyCheck); wxBusy = false
         runCatching { msm?.removeOnActiveSessionsChangedListener(sessionsListener) }
         controller?.destroy()
         controller = null
@@ -160,40 +161,66 @@ class MediaListenerService : NotificationListenerService() {
                 getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return
             wxRetries = 0
             Persistent.update(c)          // por si la quitaste deslizando
-            maybeMorningWeather(if (i.action == android.content.Intent.ACTION_USER_PRESENT) "desbloqueo" else "pantalla encendida")
+            maybeDaily(if (i.action == android.content.Intent.ACTION_USER_PRESENT) "desbloqueo" else "pantalla encendida")
         }
     }
 
     private var wxBusy = false
     private var wxRetries = 0
-    private val wxRetry = Runnable { maybeMorningWeather("reintento") }
+    private val wxRetry = Runnable { maybeDaily("reintento") }
+    private val dailyCheck = Runnable { maybeDaily("recordatorio") }
 
-    /** La primera vez que se desbloquea el móvil a partir de las 5:00 de cada día. */
-    private fun maybeMorningWeather(why: String) {
-        if (!Prefs.wxIsland(this) || Prefs.wxPlace(this) == null) return
-        if (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) < Morning.HOUR) return
-        if (Morning.doneToday(this) || wxBusy) return
+    /**
+     * Notificaciones diarias: cada una sale la primera vez que desbloqueas el móvil a partir de su hora
+     * (el tiempo a las 5:00, el día de estudio de Pausa a la que elijas). Si tocan varias a la vez,
+     * salen una detrás de otra en el orden de prioridad de los ajustes.
+     */
+    private fun maybeDaily(why: String) {
+        if (wxBusy) return
         if (!getSystemService(android.os.PowerManager::class.java).isInteractive) return
         if (getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return
+        val due = Daily.due(this)
+        if (due.isEmpty()) return
         wxBusy = true
         main.removeCallbacks(wxRetry)
-        Morning.log(this, "Resumen de la mañana ($why)")
+        if (Daily.WX in due) Morning.log(this, "Resumen de la mañana ($why)")
         // deja que termine la animación del desbloqueo antes de abrir la isla
-        main.postDelayed({
-            showWeather(this) { ok, reason ->
-                wxBusy = false
+        main.postDelayed({ runDaily(due, 0, force = false) }, 1200)
+    }
+
+    /** Muestra [list] en orden: cada una se pone en la cola de la isla cuando la anterior ya está puesta. */
+    private fun runDaily(list: List<String>, i: Int, force: Boolean) {
+        if (i >= list.size) { wxBusy = false; return }
+        when (list[i]) {
+            Daily.WX -> showWeather(this) { ok, reason ->
                 if (ok) {
-                    Prefs.sp(this).edit().putString("wx_last_day", Morning.today()).apply()
+                    if (!force) Daily.markDone(this, Daily.WX)
                     wxRetries = 0
-                    Morning.log(this, "Mostrado en la isla")
+                    Morning.log(this, if (force) "Prueba: mostrado en la isla" else "Mostrado en la isla")
                 } else {
                     Morning.log(this, "No se pudo mostrar: ${reason ?: "motivo desconocido"}")
                     // se reintenta solo mientras sigas con el móvil (y en el próximo desbloqueo)
-                    if (wxRetries++ < 10) main.postDelayed(wxRetry, 30_000)
+                    if (!force && wxRetries++ < 10) main.postDelayed(wxRetry, 30_000)
                 }
+                runDaily(list, i + 1, force)
             }
-        }, 1200)
+            else -> {
+                val ok = post(Pausa.studyNotif(this))
+                if (ok && !force) Daily.markDone(this, Daily.STUDY)
+                runDaily(list, i + 1, force)
+            }
+        }
     }
+
+    /** «Recuérdamelo»: vuelve a mirar las diarias a esa hora (y en cada desbloqueo). */
+    fun scheduleDailyCheck(at: Long) {
+        main.removeCallbacks(dailyCheck)
+        main.postDelayed(dailyCheck, (at - System.currentTimeMillis()).coerceAtLeast(1000L) + 500L)
+    }
+
+    /** Pone una notificación propia en la isla. */
+    fun post(n: IslandNotif): Boolean = controller?.postNotification(n) ?: false
+
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
     /** Guarda las últimas notificaciones de FotMob tal cual llegan (para ajustar el lector). */
@@ -265,6 +292,19 @@ class MediaListenerService : NotificationListenerService() {
         /** Al abrir la app vuelve la isla que se quitó deslizando. */
         /** Toque en la notificación fija. */
         fun summon() { instance?.controller?.summon() }
+
+        /** Botón de prueba: todas las diarias activas, en su orden, aunque ya hayan salido hoy. */
+        fun testDaily(): Boolean {
+            val s = instance ?: return false
+            val list = Daily.order(s).filter { Daily.enabled(s, it) }
+            if (list.isEmpty()) return false
+            s.runDaily(list, 0, force = true)
+            return true
+        }
+
+        fun testStudy(): Boolean = instance?.post(Pausa.studyNotif(instance!!)) ?: false
+
+        fun petUpdated(b: android.graphics.Bitmap?) { instance?.controller?.petUpdated(b) }
 
         fun restoreIsland() {
             if (!IslandController.swipedAway) return

@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Conexión con Pausa: solo la tienen esta app y Pausa (por la huella de su certificado). -->
+    <permission
+        android:name="com.dinamicisland.app.permission.POST_ISLAND"
+        android:label="Mostrar avisos en dinamic island"
+        android:protectionLevel="signature|knownSigner"
+        android:knownCerts="@array/pausa_certs" />
+    <uses-permission android:name="com.dinamicisland.app.permission.POST_ISLAND" />
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -17,6 +25,7 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
         <package android:name="com.spotify.music" />
+        <package android:name="com.pausa.app" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <category android:name="android.intent.category.BROWSABLE" />
@@ -74,6 +83,16 @@
             android:taskAffinity=""
             android:launchMode="singleInstance"
             android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- avisos de Pausa (Loomy); solo puede mandarlos quien tenga POST_ISLAND -->
+        <receiver
+            android:name=".PausaReceiver"
+            android:exported="true"
+            android:permission="com.dinamicisland.app.permission.POST_ISLAND">
+            <intent-filter>
+                <action android:name="com.dinamicisland.app.action.POST" />
+            </intent-filter>
+        </receiver>
 
         <!-- descarga el tiempo de madrugada para el resumen de la mañana -->
         <service

@@ -10,7 +10,7 @@ Este documento es el traspaso de la conversación en la que se hizo la app. Expl
 
 - Repositorio: https://github.com/Betpro-08/dinamic-island (público, rama `main`).
 - Paquete (applicationId): `com.dinamicisland.app`.
-- Versión actual: **2.7** (versionCode **18**).
+- Versión actual: **2.8** (versionCode **19**).
 - El usuario habla español: toda la interfaz y los mensajes van en español.
 
 ### Lo que hace hoy
@@ -214,7 +214,14 @@ La notificación sale como tarjeta genérica (icono, app, título y texto) si cu
 - no es de servicio en primer plano;
 - su importancia es la normal o más alta.
 
-### Si se quieren notificaciones personalizadas (propuesta, aún no hecha)
+### Conexión con Pausa (hecha en 2.8)
+
+- `Pausa.kt`: permiso `com.dinamicisland.app.permission.POST_ISLAND` con `protectionLevel="signature|knownSigner"` y la huella de Pausa en `res/values/arrays.xml`. `PausaReceiver` recibe `com.dinamicisland.app.action.POST` (avisos de Loomy; `silent` solo guarda su imagen). La isla manda a Pausa `com.pausa.app.action.ADD_STUDY` (extras `start`, `end` en ms) y `com.pausa.app.action.PET_REQUEST`.
+- `Study.kt`: tarjeta de estudio (`StudyUi`), sub-islas (`SubPill`) y reloj (`ClockDialView`).
+- `Daily.kt`: notificaciones diarias (`wx`, `pausa`), su hora y su orden. Ajustes nuevos: `wx_at`, `daily_order`, `pausa_pet`, `pausa_daily`, `pausa_at`, `pausa_next_day`, `pausa_snooze_at`, `pausa_last_day`.
+- Hay que instalar la isla antes que Pausa (Pausa recibe el permiso al instalarse).
+
+### Propuesta original
 
 Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver` exportado y protegido por un permiso propio. La otra app le manda un `Intent` con los datos y el receptor monta un `IslandNotif` y llama a `MediaListenerService.instance?.controller?.postNotification(...)`.
 
@@ -253,3 +260,4 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 | 2.5 | Resumen de la mañana más fiable (descarga de madrugada, reintentos, registro) |
 | 2.6 | Con música, la isla desplegada no se recoge sola |
 | 2.7 | Notificación fija e isla reloj (hora, día, píldora del tiempo) |
+| 2.8 | Conexión con Pausa (permiso `POST_ISLAND` knownSigner): avisos de Loomy, tarjeta «Nuevo día de estudio» con sub-islas y reloj, notificaciones diarias con hora y orden de prioridad |

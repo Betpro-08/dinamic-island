@@ -131,4 +131,27 @@ object Prefs {
 
     fun showInMode(c: Context, m: Mode) = sp(c).getBoolean("mode_" + m.key, m.defaultShow)
     fun setShowInMode(c: Context, m: Mode, v: Boolean) = sp(c).edit().putBoolean("mode_" + m.key, v).apply()
+
+    // ------------------------------------------------------------ notificaciones diarias y Pausa (2.8)
+
+    /** Hora (minutos desde las 00:00) a partir de la que sale el tiempo de la mañana. */
+    fun wxAt(c: Context) = sp(c).getInt("wx_at", Morning.HOUR * 60)
+    fun setWxAt(c: Context, v: Int) = sp(c).edit().putInt("wx_at", v).apply()
+    /** Orden de prioridad de las notificaciones diarias («wx,pausa»). */
+    fun dailyOrder(c: Context): String = sp(c).getString("daily_order", "wx,pausa") ?: "wx,pausa"
+    fun setDailyOrder(c: Context, v: String) = sp(c).edit().putString("daily_order", v).apply()
+    /** Avisos de Loomy (Pausa) en la isla. */
+    fun pausaPet(c: Context) = sp(c).getBoolean("pausa_pet", true)
+    fun setPausaPet(c: Context, v: Boolean) = sp(c).edit().putBoolean("pausa_pet", v).apply()
+    /** Tarjeta diaria para elegir los horarios de estudio. */
+    fun pausaDaily(c: Context) = sp(c).getBoolean("pausa_daily", true)
+    fun setPausaDaily(c: Context, v: Boolean) = sp(c).edit().putBoolean("pausa_daily", v).apply()
+    fun pausaAt(c: Context) = sp(c).getInt("pausa_at", 21 * 60)
+    fun setPausaAt(c: Context, v: Int) = sp(c).edit().putInt("pausa_at", v).apply()
+    /** Los horarios que eliges son para el día siguiente. */
+    fun pausaNextDay(c: Context) = sp(c).getBoolean("pausa_next_day", true)
+    fun setPausaNextDay(c: Context, v: Boolean) = sp(c).edit().putBoolean("pausa_next_day", v).apply()
+    /** «Recuérdamelo»: cuándo vuelve a salir la tarjeta de estudio (0 = nunca). */
+    fun pausaSnooze(c: Context) = sp(c).getLong("pausa_snooze_at", 0L)
+    fun setPausaSnooze(c: Context, v: Long) = sp(c).edit().putLong("pausa_snooze_at", v).apply()
 }

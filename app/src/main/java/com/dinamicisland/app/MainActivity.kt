@@ -138,12 +138,12 @@ class MainActivity : Activity() {
         lyricsUi = null
         stopPreviewLoop()
         tab = i
-        val hl = when (i) { 5 -> 4; 6 -> 0; else -> i }
+        val hl = when (i) { 5 -> 4; 6, 8, 9 -> 0; else -> i }
         navItems.forEachIndexed { k, t -> t.setTextColor(if (NAV_TABS[k] == hl) ACCENT2 else 0xFF777777.toInt()) }
         content.removeAllViews()
         statusText = null; heroTitle = null
         content.addView(
-            when (i) { 1 -> islandTab(); 2 -> lyricsTab(); 3 -> appsTab(); 4 -> modesTab(); 5 -> gamesScreen(); 6 -> notifScreen(); 7 -> weatherTab(); else -> homeTab() },
+            when (i) { 1 -> islandTab(); 2 -> lyricsTab(); 3 -> appsTab(); 4 -> modesTab(); 5 -> gamesScreen(); 6 -> notifScreen(); 7 -> weatherTab(); 8 -> pausaScreen(); 9 -> dailyScreen(); else -> homeTab() },
             FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT),
         )
     }
@@ -213,6 +213,8 @@ class MainActivity : Activity() {
         set.addView(row("🔔", "Notificaciones en la isla", "FotMob y las apps que elijas", chev()).apply { setOnClickListener { show(6) } })
         set.addView(row("☀", "Tiempo", Prefs.wxPlace(this)?.name ?: "Elige tu ciudad o barrio", chev()).apply { setOnClickListener { show(7) } })
         set.addView(row("♫", "Letras de una playlist", "¿Cuántas canciones tienen letra?", chev()).apply { setOnClickListener { show(2) } })
+        set.addView(row("🐾", "Pausa", "Loomy y tu día de estudio · ${Pausa.status(this).lowercase()}", chev()).apply { setOnClickListener { show(8) } })
+        set.addView(row("⏰", "Notificaciones diarias", "Horas, orden de prioridad y prueba", chev()).apply { setOnClickListener { show(9) } })
         col.addView(set, cardLp())
 
         col.addView(text("Funciona con Spotify. Letras sincronizadas de lrclib.net.", 12f, 0xFF555566.toInt(), false).apply {
@@ -815,7 +817,7 @@ class MainActivity : Activity() {
             acts.addView(button("Actualizar", false) { loadWeather(force = true) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dpi(6) })
             col.addView(acts, cardLp())
         } else if (results == null && !wxSearching) {
-            col.addView(text("Busca tu ciudad o tu barrio y elige el resultado. Cada mañana, la primera vez que desbloquees el móvil a partir de las 5:00, la isla te dirá qué tiempo va a hacer.",
+            col.addView(text("Busca tu ciudad o tu barrio y elige el resultado. Cada mañana, la primera vez que desbloquees el móvil a partir de las ${Daily.fmt(Prefs.wxAt(this))}, la isla te dirá qué tiempo va a hacer.",
                 13.5f, dimCol, false).apply { setPadding(dpi(24), dpi(8), dpi(24), dpi(8)) })
         }
 
@@ -824,7 +826,7 @@ class MainActivity : Activity() {
 
         col.addView(section("En la isla"))
         val s = card()
-        s.addView(row("🌅", "Resumen por la mañana", "La primera vez que desbloquees el móvil a partir de las 5:00",
+        s.addView(row("🌅", "Resumen por la mañana", "La primera vez que desbloquees el móvil a partir de las ${Daily.fmt(Prefs.wxAt(this))} · cámbiala en Notificaciones diarias",
             switch(Prefs.wxIsland(this)) { Prefs.setWxIsland(this, it); Morning.schedulePrefetch(this) }))
         val pm = getSystemService(android.os.PowerManager::class.java)
         if (!pm.isIgnoringBatteryOptimizations(packageName)) {
@@ -1247,6 +1249,109 @@ class MainActivity : Activity() {
     private fun style(t: TextView, sel: Boolean, fg: Int, bgc: Int) {
         t.setTextColor(if (sel) fg else dimCol)
         t.background = if (sel) GradientDrawable().apply { cornerRadius = dp(9f); setColor(bgc) } else null
+    }
+
+    // ------------------------------------------------------------ Pausa y notificaciones diarias
+
+    private fun backTo(col: LinearLayout, label: String = "Inicio", to: Int = 0) {
+        col.addView(text("‹  $label", 14f, ACCENT2, true).apply { setPadding(dpi(22), dpi(16), dpi(22), 0); setOnClickListener { show(to) } })
+    }
+
+    private fun pickTime(min: Int, set: (Int) -> Unit) {
+        android.app.TimePickerDialog(this, { _, h, m -> set(h * 60 + m) }, min / 60, min % 60, true).show()
+    }
+
+    private fun timeChip(min: Int) = text(Daily.fmt(min), 15f, ACCENT2, true).apply {
+        setPadding(dpi(14), dpi(7), dpi(14), dpi(7))
+        background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(0x1A00D4FF) }
+    }
+
+    private fun pausaScreen(): View {
+        val col = column()
+        backTo(col)
+        col.addView(header("Pausa", "Tu app de controlar el tiempo de móvil, dentro de la isla"))
+
+        val st = card()
+        val ok = Pausa.connected(this)
+        st.addView(row(if (ok) "✅" else "⚠", Pausa.status(this),
+            if (ok) "Loomy y los horarios de estudio pasan por la isla" else "Instala primero esta versión de la isla y después la de Pausa", null))
+        col.addView(st, cardLp())
+
+        col.addView(section("Loomy"))
+        val l = card()
+        l.addView(row("🐾", "Avisos de Loomy en la isla", "Cuando cambie de ánimo, sale aquí con su salud (en vez de la isla propia de Pausa)",
+            switch(Prefs.pausaPet(this)) { Prefs.setPausaPet(this, it) }))
+        col.addView(l, cardLp())
+
+        col.addView(section("Día de estudio"))
+        val d = card()
+        d.addView(row("📚", "Preguntar mis horarios de estudio", "La isla te pregunta cada día cuándo vas a estudiar. Cada intervalo se añade a Pausa como concentración estricta con tus apps que distraen",
+            switch(Prefs.pausaDaily(this)) { Prefs.setPausaDaily(this, it) }))
+        d.addView(row("🕘", "A partir de las", "La primera vez que desbloquees el móvil desde esta hora", timeChip(Prefs.pausaAt(this))).apply {
+            setOnClickListener { pickTime(Prefs.pausaAt(this@MainActivity)) { Prefs.setPausaAt(this@MainActivity, it); show(8) } }
+        })
+        d.addView(row("🌙", "El horario es para el día siguiente", "Úsalo si eliges la noche anterior (p. ej. a las 21:00 para mañana)",
+            switch(Prefs.pausaNextDay(this)) { Prefs.setPausaNextDay(this, it) }))
+        d.addView(row("✨", "Probar la tarjeta de estudio", "Sale ahora en la isla", chev()).apply {
+            setOnClickListener {
+                val shown = Settings.canDrawOverlays(this@MainActivity) && MediaListenerService.testStudy()
+                if (!shown) Toast.makeText(this@MainActivity, "Concede antes los permisos de Inicio", Toast.LENGTH_LONG).show()
+            }
+        })
+        col.addView(d, cardLp())
+        col.addView(text(
+            "Pulsa «Hora inicio» y gira el reloj: primero la hora y luego los minutos (se elige al soltar o al parar el dedo). " +
+                "Después, la hora de fin. Con las dos, sale «Añadir». Si en 5 s no empiezas otro intervalo, la isla se cierra. " +
+                "Cuando acaba un intervalo, Pausa lo borra solo. «Recuérdamelo» vuelve a preguntarte a la hora que elijas.",
+            12.5f, dimCol, false,
+        ).apply { setPadding(dpi(22), dpi(2), dpi(22), dpi(24)) })
+        return scroll(col)
+    }
+
+    private fun dailyScreen(): View {
+        val col = column()
+        backTo(col)
+        col.addView(header("Notificaciones diarias", "Salen la primera vez que desbloqueas el móvil a partir de su hora"))
+
+        col.addView(section("Horas"))
+        val h = card()
+        h.addView(row("☀", "Tiempo de la mañana", if (Daily.enabled(this, Daily.WX)) "Activado" else "Actívalo en la pestaña Tiempo", timeChip(Prefs.wxAt(this))).apply {
+            setOnClickListener { pickTime(Prefs.wxAt(this@MainActivity)) { Prefs.setWxAt(this@MainActivity, it); Prefs.sp(this@MainActivity).edit().remove("wx_job_at").apply(); Morning.schedulePrefetch(this@MainActivity); show(9) } }
+        })
+        h.addView(row("📚", "Día de estudio (Pausa)", if (Daily.enabled(this, Daily.STUDY)) (if (Prefs.pausaNextDay(this)) "Para el día siguiente" else "Para ese mismo día") else "Desactivado o sin Pausa", timeChip(Prefs.pausaAt(this))).apply {
+            setOnClickListener { pickTime(Prefs.pausaAt(this@MainActivity)) { Prefs.setPausaAt(this@MainActivity, it); show(9) } }
+        })
+        col.addView(h, cardLp())
+
+        col.addView(section("Orden de prioridad"))
+        val o = card()
+        val order = Daily.order(this)
+        order.forEachIndexed { i, id ->
+            val arrows = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            fun arrow(s: String, enabled: Boolean, up: Boolean) = text(s, 16f, if (enabled) ACCENT2 else 0xFF3A3A4A.toInt(), true).apply {
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply { cornerRadius = dp(10f); setColor(if (enabled) 0x1A00D4FF else 0x0DFFFFFF) }
+                if (enabled) setOnClickListener { Daily.move(this@MainActivity, id, up); show(9) }
+            }
+            arrows.addView(arrow("▲", i > 0, true), LinearLayout.LayoutParams(dpi(38), dpi(34)))
+            arrows.addView(arrow("▼", i < order.size - 1, false), LinearLayout.LayoutParams(dpi(38), dpi(34)).apply { leftMargin = dpi(6) })
+            o.addView(row("${i + 1}", Daily.emoji(id) + "  " + Daily.title(id), if (i == 0) "Sale primero" else "Sale después de la anterior", arrows, compact = true))
+        }
+        col.addView(o, cardLp())
+
+        val t = card()
+        t.addView(row("✨", "Probar notificaciones diarias", "Salen ahora, una detrás de otra, en este orden", chev()).apply {
+            setOnClickListener {
+                val shown = Settings.canDrawOverlays(this@MainActivity) && MediaListenerService.testDaily()
+                if (!shown) Toast.makeText(this@MainActivity, "Concede antes los permisos de Inicio y activa alguna", Toast.LENGTH_LONG).show()
+            }
+        })
+        col.addView(t, cardLp())
+        col.addView(text(
+            "Si al desbloquear tocan varias a la vez, no se pisan: sale la primera y, cuando se cierra, la siguiente.",
+            12.5f, dimCol, false,
+        ).apply { setPadding(dpi(22), dpi(2), dpi(22), dpi(24)) })
+        return scroll(col)
     }
 
     // ------------------------------------------------------------ helpers de UI

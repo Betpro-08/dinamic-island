@@ -510,7 +510,7 @@ class IslandController(base: Context) : IslandActions {
         lastReject = when {
             !Prefs.enabled(ctx) -> "Isla desactivada"
             // el resumen del tiempo no depende de «notificaciones en la isla»
-            n.wx == null && !Prefs.notifEnabled(ctx) -> "Notificaciones en la isla desactivadas"
+            n.wx == null && n.pet == null && n.study == null && !Prefs.notifEnabled(ctx) -> "Notificaciones en la isla desactivadas"
             !Settings.canDrawOverlays(ctx) -> "Falta el permiso de mostrar sobre otras apps"
             !power.isInteractive -> "Pantalla apagada"
             else -> null
@@ -566,6 +566,7 @@ class IslandController(base: Context) : IslandActions {
 
     /** Cuánto se ve: el tiempo tiene más que leer; con música y bolita, 3 s. */
     private fun durFor(n: IslandNotif?, musicOn: Boolean): Long = when {
+        n?.study != null -> STUDY_MS        // se cierra sola con su animación; esto es solo un tope
         n?.wx != null -> WX_MS
         musicOn && Prefs.notifBall(ctx) -> BALL_NOTIF_MS
         else -> NOTIF_MS
@@ -609,6 +610,8 @@ class IslandController(base: Context) : IslandActions {
     private fun schemeFor(n: IslandNotif): ArtColors.Scheme {
         n.fot?.let { return Crests.scheme(it.color) }
         n.wx?.let { return Weather.scheme(it) }
+        if (n.study != null) return STUDY_SCHEME
+        n.pet?.let { return petScheme(it.color) }
         val b = n.icon
         if (!Prefs.artColor(ctx) || b == null) return colors
         return runCatching {
@@ -620,6 +623,7 @@ class IslandController(base: Context) : IslandActions {
     }
 
     override fun onNotifTapped() {
+        if (currentNotif?.study != null) return        // la de estudio se maneja con sus botones
         val n = currentNotif
         n?.tap?.invoke()
         notifQueue.clear()
@@ -627,7 +631,43 @@ class IslandController(base: Context) : IslandActions {
     }
 
     /** Tocar fuera durante la notificación: la quita y la isla vuelve a su tamaño normal. */
-    override fun onNotifDismissed() { resumeExpanded = false; finishNotif() }
+    override fun onNotifDismissed() {
+        if (currentNotif?.study != null) return        // tocar fuera no la quita: se desliza a un lado
+        resumeExpanded = false; finishNotif()
+    }
+
+    // ------------------------------------------------------------ Pausa
+
+    override fun onStudyAdd(startMin: Int, endMin: Int): String? {
+        val card = currentNotif?.study ?: return "La tarjeta ya no está"
+        return Pausa.tryAdd(ctx, card, startMin, endMin)
+    }
+
+    override fun onStudyRemind(min: Int) {
+        val at = Daily.nextAt(min)
+        Prefs.setPausaSnooze(ctx, at)
+        MediaListenerService.instance?.scheduleDailyCheck(at)
+    }
+
+    override fun onStudyFinished() {
+        if (currentNotif?.study == null) return
+        resumeExpanded = false
+        finishNotif()
+    }
+
+    /** Ha llegado la imagen de Loomy: si la tarjeta de estudio está abierta, se pone. */
+    fun petUpdated(b: Bitmap?) {
+        if (currentNotif?.study != null) island?.setStudyPet(b)
+    }
+
+    private fun petScheme(color: Int): ArtColors.Scheme {
+        fun mix(a: Int, b: Int, f: Float) = android.graphics.Color.rgb(
+            (android.graphics.Color.red(a) * (1 - f) + android.graphics.Color.red(b) * f).toInt(),
+            (android.graphics.Color.green(a) * (1 - f) + android.graphics.Color.green(b) * f).toInt(),
+            (android.graphics.Color.blue(a) * (1 - f) + android.graphics.Color.blue(b) * f).toInt(),
+        )
+        return ArtColors.Scheme(mix(color, 0xFF101014.toInt(), 0.62f), mix(color, 0xFF060608.toInt(), 0.86f), color, mix(color, 0xFFFFFFFF.toInt(), 0.4f))
+    }
 
     // ------------------------------------------------------------ acciones
 
@@ -716,6 +756,8 @@ class IslandController(base: Context) : IslandActions {
         /** Tiempo que se ve la notificación cuando interrumpe a la música con la bolita. */
         const val BALL_NOTIF_MS = 3_000L
         const val WX_MS = 9_000L
+        const val STUDY_MS = 20 * 60_000L
+        val STUDY_SCHEME = ArtColors.Scheme(0xFF1E1E21.toInt(), 0xFF111113.toInt(), ACCENT, ACCENT2)
         /** La isla se ha quitado deslizando; vuelve al abrir la app. */
         @Volatile var swipedAway = false
         val DEMO_LYRICS = LrcParser.parse(

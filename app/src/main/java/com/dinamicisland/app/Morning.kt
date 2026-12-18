@@ -11,20 +11,22 @@ import org.json.JSONObject
 import java.util.Calendar
 
 /**
- * Resumen del tiempo por la mañana: descarga la previsión antes de las 5:00 (para tenerla
+ * Resumen del tiempo por la mañana: descarga la previsión 20 min antes de su hora (5:00 por defecto) (para tenerla
  * aunque al desbloquear aún no haya red) y guarda un registro de lo que pasa.
  */
 object Morning {
     private const val JOB_ID = 7105
     const val HOUR = 5
 
-    /** Programa la descarga de madrugada (4:40) con red. Se puede llamar las veces que haga falta. */
+    /** Programa la descarga de madrugada (20 min antes del resumen) con red. Se puede llamar las veces que haga falta. */
     fun schedulePrefetch(c: Context) {
         val js = c.getSystemService(JobScheduler::class.java) ?: return
         if (Prefs.wxPlace(c) == null || !Prefs.wxIsland(c)) { js.cancel(JOB_ID); return }
         val now = Calendar.getInstance()
         val at = (now.clone() as Calendar).apply {
-            set(Calendar.HOUR_OF_DAY, 4); set(Calendar.MINUTE, 40); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            // 20 minutos antes de la hora del resumen (4:40 si sale a las 5:00)
+            val m = (Prefs.wxAt(c) - 20).coerceAtLeast(0)
+            set(Calendar.HOUR_OF_DAY, m / 60); set(Calendar.MINUTE, m % 60); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
             if (!after(now)) add(Calendar.DAY_OF_YEAR, 1)
         }
         val pending = js.getPendingJob(JOB_ID)

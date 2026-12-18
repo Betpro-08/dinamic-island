@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Huella SHA-256 del certificado con el que se firma Pausa (com.pausa.app). -->
+    <string-array name="pausa_certs">
+        <item>344562b5128659d2d462df718d4c9f312993d704115411a581252ed7f5045c31</item>
+    </string-array>
+</resources>
