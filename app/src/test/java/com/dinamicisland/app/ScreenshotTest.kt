@@ -143,4 +143,11 @@ class ScreenshotTest {
         nav("Apps"); Thread.sleep(500); ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS)
         save(root, dm.widthPixels, dm.heightPixels, "app_apps.png", 0xFF0B0B10.toInt())
     }
+
+    @Test fun notifSettings() {
+        val i = android.content.Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("tab", 6)
+        val a = Robolectric.buildActivity(MainActivity::class.java, i).setup().get()
+        val dm = a.resources.displayMetrics
+        save(a.window.decorView, dm.widthPixels, dm.heightPixels, "app_notif.png", 0xFF0B0B10.toInt())
+    }
 }

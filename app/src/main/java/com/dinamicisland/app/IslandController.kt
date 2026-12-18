@@ -511,6 +511,8 @@ class IslandController(base: Context) : IslandActions {
             !Prefs.enabled(ctx) -> "Isla desactivada"
             // el resumen del tiempo no depende de «notificaciones en la isla»
             n.wx == null && n.pet == null && n.study == null && !Prefs.notifEnabled(ctx) -> "Notificaciones en la isla desactivadas"
+            // «No molestar» con música: silencio total (el resumen del tiempo y el día de estudio sí salen)
+            n.wx == null && n.study == null && Quiet.now(ctx) -> "No molestar con música"
             !Settings.canDrawOverlays(ctx) -> "Falta el permiso de mostrar sobre otras apps"
             !power.isInteractive -> "Pantalla apagada"
             else -> null

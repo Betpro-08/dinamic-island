@@ -10,7 +10,7 @@ Este documento es el traspaso de la conversación en la que se hizo la app. Expl
 
 - Repositorio: https://github.com/Betpro-08/dinamic-island (público, rama `main`).
 - Paquete (applicationId): `com.dinamicisland.app`.
-- Versión actual: **2.8** (versionCode **19**).
+- Versión actual: **2.9** (versionCode **19**).
 - El usuario habla español: toda la interfaz y los mensajes van en español.
 
 ### Lo que hace hoy
@@ -261,3 +261,10 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 | 2.6 | Con música, la isla desplegada no se recoge sola |
 | 2.7 | Notificación fija e isla reloj (hora, día, píldora del tiempo) |
 | 2.8 | Conexión con Pausa (permiso `POST_ISLAND` knownSigner): avisos de Loomy, tarjeta «Nuevo día de estudio» con sub-islas y reloj, notificaciones diarias con hora y orden de prioridad |
+
+## 2.9 — «No molestar» con música
+
+- `Quiet.kt`: con «No molestar» activado y música sonando (`AudioManager.isMusicActive`) no sale ninguna notificación.
+  - En la isla: `onNotificationPosted` e `IslandController.postNotification` las descartan (salen el resumen del tiempo y el día de estudio).
+  - En Android: se enciende una regla automática de «No molestar» propia («Música sonando», ZenPolicy: solo alarmas y multimedia, sin avisos emergentes). Se apaga 4 s después de parar la música.
+- Ajuste «Silencio con música» en Notificaciones (`quiet_music`, por defecto sí). El id de la regla se guarda en `quiet_rule_id`.

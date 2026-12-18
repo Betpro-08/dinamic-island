@@ -34,6 +34,8 @@ class MediaListenerService : NotificationListenerService() {
         }, RECEIVER_NOT_EXPORTED)
         main.postDelayed({ maybeDaily("servicio iniciado") }, 1500)
         Prefs.pausaSnooze(this).takeIf { it > 0 }?.let { scheduleDailyCheck(it) }
+        getSystemService(android.media.AudioManager::class.java).registerAudioPlaybackCallback(playback, main)
+        Quiet.sync(this)
         Morning.schedulePrefetch(this)
         Persistent.update(this)
         val m = getSystemService(MediaSessionManager::class.java)
@@ -58,12 +60,33 @@ class MediaListenerService : NotificationListenerService() {
     }
 
     private fun cleanup() {
+        runCatching { getSystemService(android.media.AudioManager::class.java).unregisterAudioPlaybackCallback(playback) }
+        main.removeCallbacks(quietOff)
+        Quiet.setActive(this, false)
         runCatching { unregisterReceiver(unlockReceiver) }
         main.removeCallbacks(wxRetry); main.removeCallbacks(dailyCheck); wxBusy = false
         runCatching { msm?.removeOnActiveSessionsChangedListener(sessionsListener) }
         controller?.destroy()
         controller = null
         if (instance === this) instance = null
+    }
+
+    // ------------------------------------------------------------ «No molestar» con música
+
+    /** Al empezar la música se calla todo al momento; al pararla se espera un poco (cambios de canción). */
+    private val quietOff = Runnable { Quiet.sync(this) }
+    private val playback = object : android.media.AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: MutableList<android.media.AudioPlaybackConfiguration>?) = quietCheck()
+    }
+
+    private fun quietCheck() {
+        main.removeCallbacks(quietOff)
+        if (Quiet.musicOn(this)) Quiet.sync(this, true) else main.postDelayed(quietOff, QUIET_OFF_DELAY)
+    }
+
+    override fun onInterruptionFilterChanged(interruptionFilter: Int) {
+        super.onInterruptionFilterChanged(interruptionFilter)
+        quietCheck()
     }
 
     // ------------------------------------------------------------ notificaciones de otras apps
@@ -75,6 +98,7 @@ class MediaListenerService : NotificationListenerService() {
         val c = controller ?: return
         val pkg = sbn.packageName
         if (pkg == packageName) return
+        if (Quiet.now(this)) return   // «No molestar» con música: nada en la isla
         val all = Prefs.notifAll(this)
         if (all) { if (pkg in Prefs.notifMuted(this)) return } else if (pkg !in Prefs.notifApps(this)) return
         val n = sbn.notification ?: return
@@ -273,6 +297,9 @@ class MediaListenerService : NotificationListenerService() {
     }
 
     companion object {
+        private const val QUIET_OFF_DELAY = 4000L
+        /** Tras cambiar el ajuste: encender o apagar ya la regla de silencio. */
+        fun quietSync() { instance?.let { Quiet.sync(it) } }
         @Volatile var instance: MediaListenerService? = null
         fun status(): String? = instance?.controller?.hiddenReason()
         fun setPreview(on: Boolean) { instance?.controller?.setPreview(on) }

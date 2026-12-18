@@ -102,6 +102,12 @@ object Prefs {
     fun notifOnlyIsland(c: Context) = sp(c).getBoolean("notif_only_island", false)
     fun setNotifOnlyIsland(c: Context, v: Boolean) = sp(c).edit().putBoolean("notif_only_island", v).apply()
 
+    /** «No molestar» con música: ninguna notificación, ni en la isla ni en Android (ver [Quiet]). */
+    fun quietMusic(c: Context) = sp(c).getBoolean("quiet_music", true)
+    fun setQuietMusic(c: Context, v: Boolean) = sp(c).edit().putBoolean("quiet_music", v).apply()
+    fun quietRuleId(c: Context): String? = sp(c).getString("quiet_rule_id", null)
+    fun setQuietRuleId(c: Context, v: String) = sp(c).edit().putString("quiet_rule_id", v).apply()
+
     /** Con música: cerrar a una bolita, cambiar de color, mostrar 3 s y volver a la música. */
     fun notifBall(c: Context) = sp(c).getBoolean("notif_ball", true)
     fun setNotifBall(c: Context, v: Boolean) = sp(c).edit().putBoolean("notif_ball", v).apply()

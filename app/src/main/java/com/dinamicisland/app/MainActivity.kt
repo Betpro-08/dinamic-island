@@ -649,6 +649,8 @@ class MainActivity : Activity() {
             switch(Prefs.notifAll(this)) { Prefs.setNotifAll(this, it); ui.post { show(6) } }))
         c.addView(row("🫧", "Solo en la isla", "Quita la notificación de Android (aviso emergente y barra) en cuanto sale en la isla",
             switch(Prefs.notifOnlyIsland(this)) { Prefs.setNotifOnlyIsland(this, it) }))
+        c.addView(row("🌙", "Silencio con música", "Con «No molestar» y música sonando no sale ninguna notificación: ni en la isla ni en Android (sin avisos emergentes ni sonidos; siguen en la barra)",
+            switch(Prefs.quietMusic(this)) { Prefs.setQuietMusic(this, it); MediaListenerService.quietSync() }))
         c.addView(row("⚪", "Transición con bolita", "Con música: se cierra a una bolita, cambia de color, muestra la notificación 3 s y vuelve a la música",
             switch(Prefs.notifBall(this)) { Prefs.setNotifBall(this, it) }))
         c.addView(slider("Velocidad de la bolita", 40, 200, Prefs.ballSpeed(this), { v ->
