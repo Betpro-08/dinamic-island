@@ -1,0 +1,255 @@
+# dinamic island: contexto completo para seguir trabajando
+
+Este documento es el traspaso de la conversación en la que se hizo la app. Explica qué hace, cómo está hecha por dentro, cómo se compila y se firma, y qué no hay que romper.
+
+---
+
+## 1. Qué es
+
+**dinamic island** es una app Android que dibuja una «isla dinámica» flotante encima de la cámara frontal del móvil. Está hecha para un **Motorola Edge 70 Fusion**.
+
+- Repositorio: https://github.com/Betpro-08/dinamic-island (público, rama `main`).
+- Paquete (applicationId): `com.dinamicisland.app`.
+- Versión actual: **2.7** (versionCode **18**).
+- El usuario habla español: toda la interfaz y los mensajes van en español.
+
+### Lo que hace hoy
+
+1. **Música de Spotify**
+   - **Compacta:** portada en un círculo, una línea de la letra sincronizada (karaoke suave) y ondas animadas.
+     - Sin letra, o con la letra oculta, enseña «título · artista» y la píldora se ajusta al ancho del texto.
+     - La portada no gira.
+   - **Expandida (al tocarla):** portada, título, varias líneas de letra, barra de progreso arrastrable y los botones anterior, play/pausa y siguiente. Un botón muestra u oculta la letra con animación.
+   - **Color:** sale de la portada y cambia de forma suave al pasar de canción.
+   - **Cuándo se oculta:** con Spotify abierto y con la música en pausa (tras 0,7 s).
+   - **Desplegada se queda abierta** hasta tocar fuera. En pausa sí se recoge sola a los 10 s.
+2. **Notificaciones en la isla**
+   - Las notificaciones de las apps elegidas, o de todas, salen como isla.
+   - La isla aparece como una bolita en el centro que se expande.
+   - **Con música sonando:** la isla de la música se cierra a la bolita, la bolita cambia de color, se abre con la notificación 3 s, vuelve a la bolita y se reabre con la música.
+     - Esta transición es opcional («Transición con bolita»).
+     - Su velocidad se ajusta en ajustes (40–200 %).
+   - **«Solo en la isla»** quita la notificación original de Android cuando ya ha salido en la isla.
+   - **Deslizar la isla a un lado** la quita:
+     - La de música vuelve al abrir la app.
+     - Una notificación solo se quita a sí misma.
+3. **Tarjetas propias de FotMob** (paquete `com.mobilefootie.wc2010`)
+   - **Gol:** escudo local a la izquierda y visitante a la derecha, el marcador en medio y el goleador debajo. El fondo es del color del equipo que marca.
+   - **Roja y penalti fallado:** un círculo a la izquierda (tarjeta roja, o portería con red y balón tachados) y el jugador a la derecha.
+   - **Inicio, descanso, segunda parte, prórroga, penaltis y final:** como el gol pero sin goleador.
+   - El lector está ajustado con notificaciones reales en español (por ejemplo «¡Villarreal ha marcado!», «Antequera 1 - [1] Villarreal», «Habrá penales»).
+   - Escudos: búsqueda de FotMob → TheSportsDB → escudo generado con iniciales. Se guardan en `filesDir/crests`.
+4. **Pestaña Tiempo**
+   - Se elige ciudad o barrio, con buscador de Open-Meteo y de OpenStreetMap (Nominatim).
+   - Muestra el tiempo actual, la máxima y la mínima, si va a llover hoy (tramos de horas, probabilidad y litros) y las próximas 24 h.
+   - **Lluvia de Meteored** (api.meteored.com). Necesita la API key del usuario, que él pega en la app y se guarda solo en el móvil (`mr_key`). Sin key, la lluvia sale de Open-Meteo.
+   - **«Mostrar en la isla»** saca la tarjeta del tiempo en la isla.
+   - **Resumen de la mañana:** la primera vez que se desbloquea el móvil a partir de las 5:00.
+     - Antes, sobre las 4:40, un JobScheduler descarga la previsión.
+     - Si no puede mostrarlo, lo reintenta cada 30 s y en cada desbloqueo.
+     - Deja un registro visible en la pestaña.
+   - También se muestra al abrir la app (opcional).
+5. **Notificación fija + isla reloj**
+   - En la cortina hay una notificación fija silenciosa.
+   - **Al tocarla aparece la isla** sin abrir la app:
+     - Con música, la de música.
+     - Sin música, una píldora con la hora, ajustada al texto.
+   - **Al tocar la píldora** se despliega con la hora grande, el día («Viernes, 18 de diciembre»), el tiempo de ahora y un selector **Hora | Tiempo**. «Tiempo» cambia la píldora a icono del tiempo + temperatura.
+   - Al apagar la pantalla, el reloj se quita.
+6. **Modos del teléfono**
+   - Para cada modo hay un Sí/No de si sale la isla: juego, no molestar, hora de dormir, ahorro de batería, avión, silencio, coche, pantalla completa.
+   - Si el modo juego dice «Sí», gana a «pantalla completa». El usuario **quiere** la isla en Clash Royale.
+7. **Apps excluidas:** con una de ellas abierta, la isla no sale.
+8. **Letras:**
+   - Las letras sincronizadas vienen de LRCLIB.
+   - Hay un contador de cuántas canciones de una playlist tienen letra:
+     - por la API de Spotify, con PKCE y solo el Client ID, sin secreto;
+     - o por la página pública como respaldo.
+
+---
+
+## 2. Cómo está hecha
+
+- **Lenguaje y vistas:**
+  - Kotlin, **sin AndroidX ni librerías en tiempo de ejecución**.
+  - Las vistas están hechas por código, sin XML de layouts; solo hay unos drawables vectoriales.
+  - No metas AndroidX ni Compose sin necesidad.
+- **SDK:** minSdk 30, targetSdk/compileSdk 35.
+- **Herramientas:** AGP 8.7.3, Kotlin 2.0.21, Gradle 8.14.3 y JDK 17 (también compila con JDK 21).
+- **Tests:** Robolectric 4.14.1 con `@GraphicsMode(NATIVE)`; hacen capturas PNG en `app/screens/`.
+  - Robolectric ejecuta los `ValueAnimator` al instante, así que los tests comprueban estados finales, no fotogramas.
+  - En Robolectric todo parece «pantalla completa»: en los tests del controlador se activan todos los modos con `Prefs.setShowInMode(app, it, true)`.
+
+### Archivos (`app/src/main/java/com/dinamicisland/app/`)
+
+| Archivo | Qué hace |
+|---|---|
+| `MediaListenerService.kt` | `NotificationListenerService`, el corazón de la app. Crea el `IslandController`. Mira la sesión de Spotify con `MediaSessionManager` y lee las notificaciones de otras apps, FotMob incluida. Escucha desbloqueos (`USER_PRESENT`/`SCREEN_ON`) para el resumen de la mañana. En `companion`: `instance`, `showWeather()`, `summon()`, `restoreIsland()`, `testFotmob()`, `testNotification()`. |
+| `IslandController.kt` | Gestiona la ventana superpuesta (`TYPE_APPLICATION_OVERLAY`, arriba en el centro, alineada con el recorte de la cámara). Decide cuándo se ve (`hiddenReason()`, `blockedReason()`, `musicReason()`), lleva la cola de notificaciones (`postNotification`, `nextNotif`, `finishNotif`), el deslizar para quitar, el reloj (`summon()`, `clockOn`, `wantsClock()`, `syncClockMode()`) y los colores (`baseScheme()`). |
+| `IslandView.kt` | La isla. Capas `Layer.COMPACT`, `Layer.EXPANDED` y `Layer.NOTIF`. `morph(to, viaBall, atBall, done)` hace las transiciones (con `atBall` se cambia contenido y color con la bolita cerrada). También `appear()`, `disappear()` y `setScheme()` (color animado). Contiene las tarjetas de notificación genérica, FotMob (`fillMatch`, `fillEvent`) y tiempo (`fillWeather`), y el modo reloj (`setClockMode`, `setClockWeather`). Datos: `IslandState` (música) e `IslandNotif` (notificación). |
+| `Views.kt` | Vistas propias: portada redonda, karaoke, ondas, barra de progreso, `CrestView` (escudo) y `WeatherIconView` (iconos del tiempo dibujados y animados). |
+| `ArtColors.kt` | Saca la paleta de una imagen (`Scheme(bg, bg2, accent, accent2)`). |
+| `Lyrics.kt`, `LyricsStore.kt` | LRCLIB, lector de LRC y caché de letras. |
+| `Spotify.kt`, `PlaylistAnalyzer.kt` | Cuenta de Spotify con PKCE (redirect `http://127.0.0.1:<puerto>/callback`) y contador de letras de una playlist. |
+| `Fotmob.kt` | `FotmobParser`: tipo de evento, equipos, marcador, quién marca y jugador. Además `Crests` (escudos y color) y `FotCards.build()`. |
+| `Weather.kt` | Open-Meteo: búsqueda de lugares, previsión, caché, tramos de lluvia (`rainOf`, `rainText`) y colores por cielo. |
+| `Meteored.kt` | API de Meteored: búsqueda de localidad (por nombre; no hay búsqueda por coordenadas), las 24 h de hoy, emparejado con el lugar elegido y caché de 30 min. `Weather.withMeteored()` mete esa lluvia en la previsión. |
+| `Morning.kt` | Descarga de madrugada (`WxPrefetchJob`, JobScheduler a las 4:40) y registro del resumen. |
+| `Persistent.kt` | Notificación fija (canal `isla_fija`, id 4242) y `SummonActivity` (sin pantalla: recibe el toque, llama a `summon()` y se cierra). |
+| `ModeDetector.kt` | Qué modos están activos y qué app está delante (con acceso de uso). Detecta juegos por categoría y por las librerías del motor. |
+| `Prefs.kt` | Todos los ajustes (SharedPreferences `dinamic_island`). |
+| `MainActivity.kt` | Ajustes. Pestañas: 0 Inicio, 1 Isla, 7 Tiempo, 2 Letras, 3 Apps, 4 Modos; 5 juegos y 6 notificaciones son subpantallas. Se puede abrir en una pestaña con el extra `tab`. |
+
+### Flujo de una notificación
+
+`MediaListenerService.onNotificationPosted`:
+
+1. Filtra lo que no se muestra:
+   - la propia app, y las apps no elegidas (o silenciadas en el modo «todas»);
+   - las fijas, de servicio en primer plano y resúmenes de grupo;
+   - las de sesión multimedia, y las categorías de llamada, alarma, transporte, progreso, servicio, sistema, estado, navegación y cronómetro;
+   - las de importancia baja y las que «No molestar» está ocultando;
+   - las repetidas.
+2. Si es de FotMob y el estilo FotMob está activo, la lee y monta una `FotCard` (escudos por red, en otro hilo).
+3. Crea un `IslandNotif(key, pkg, app, title, text, icon, tap, fot, wx)` y llama a `controller.postNotification(n)`. Devuelve `true` solo si de verdad va a salir; si no, `lastReject` dice por qué.
+4. Si «Solo en la isla» está activo y salió, cancela la notificación original.
+
+Duraciones en pantalla:
+
+| Notificación | Tiempo |
+|---|---|
+| Normal | 6 s |
+| Con música y bolita | 3 s |
+| Tiempo | 9 s |
+
+### Ajustes guardados (SharedPreferences `dinamic_island`)
+
+**No cambies estos nombres:** el usuario perdería su configuración al actualizar.
+
+| Grupo | Claves |
+|---|---|
+| General | `enabled`, `lyrics`, `lyrics_visible` |
+| Geometría de la isla | `offset_dp`, `offset_x_dp`, `width_pct`, `height_pct` |
+| Aspecto y apps | `art_color`, `excluded`, `games_add`, `games_remove`, `mode_<modo>` |
+| Notificaciones | `notif_enabled`, `notif_apps`, `notif_all`, `notif_muted`, `notif_only_island`, `notif_ball`, `ball_speed`, `fot_style`, `fot_log` |
+| Tiempo | `wx_place` (JSON del lugar), `wx_island`, `wx_open`, `wx_cache`, `wx_cache_at`, `wx_last_day`, `wx_log`, `wx_job_at` |
+| Meteored | `mr_key` (API key del usuario), `mr_loc`, `mr_cache` |
+| Reloj | `clock_pill_wx`, `persist_notif` |
+| Spotify | `sp_client_id`, `sp_access`, `sp_refresh`, `sp_expires`, `sp_user`, `sp_user_id` |
+
+### Permisos que el usuario concede a mano
+
+- Acceso a notificaciones. Para concederlo en un APK instalado a mano puede hacer falta «Permitir ajustes restringidos».
+- Mostrar sobre otras apps.
+- Acceso de uso.
+- Notificaciones (Android 13+).
+- Sin restricción de batería: recomendado en Motorola para el resumen de la mañana.
+
+El usuario ya los tiene concedidos. **Si cambias el paquete o la firma, tendría que desinstalar y volver a darlos todos.**
+
+---
+
+## 3. Compilar, probar y entregar
+
+```
+gradle --no-daemon testReleaseUnitTest assembleRelease
+```
+
+- Hace falta `local.properties` con `sdk.dir=<ruta del Android SDK>`, que no está en git. Build-tools 35.0.0.
+- El APK queda en `app/build/outputs/apk/release/app-release.apk`.
+- Tests: 43, todos pasan. Comprobado en un clon limpio desde GitHub con la caché de Gradle vacía.
+
+### Firma (importante)
+
+- La clave de firma **no está en el repositorio**, a propósito.
+- `app/build.gradle.kts` la lee de `keystore.properties` en la raíz, que tampoco está en git:
+
+```
+storeFile=keystore/dinamic-island.jks
+storePassword=…
+keyAlias=dinamicisland
+keyPassword=…
+```
+
+- El usuario tiene el archivo `dinamic-island.jks` y las contraseñas. **Pídeselos antes de entregar un APK.**
+- Huella SHA-256 del certificado correcto: `099de9fd27e98c63467c9bb8bcf30b4c0daeba777e7863925f4fff944183fb55`.
+- Sin `keystore.properties`, la build se firma con la clave de depuración. Ese APK **no se instala encima** del que tiene el usuario (firma distinta). Comprueba la firma antes de entregar:
+
+```
+apksigner verify --print-certs app-release.apk
+```
+
+### Entregas al usuario
+
+- Cada versión sube `versionCode` en 1 y `versionName` en 0,1 (2.7 → 2.8 …) en `app/build.gradle.kts`.
+- El APK se entrega con el nombre de su versión: **`dinamic-island-v2.8.apk`**.
+- El usuario agradece capturas de cómo queda cuando hay cambios visuales. Los tests de Robolectric generan PNG.
+- Todas las animaciones deben ser fluidas.
+- Respóndele en español.
+
+### Red que necesita la app (y los tests en vivo)
+
+| Uso | Hosts |
+|---|---|
+| Tiempo | `api.open-meteo.com`, `geocoding-api.open-meteo.com`, `nominatim.openstreetmap.org` |
+| Meteored | `api.meteored.com` |
+| Letras | `lrclib.net` |
+| Spotify | `api.spotify.com`, `accounts.spotify.com`, `open.spotify.com` |
+| FotMob y escudos | `www.fotmob.com`, `apigw.fotmob.com`, `images.fotmob.com`, `www.thesportsdb.com` |
+
+Los tests no usan red: usan los datos guardados en `app/src/test/resources/wx/`.
+
+---
+
+## 4. Conectar con otra app sin romper nada
+
+**Cada app es un proyecto aparte**, con su propio paquete, su propia firma y su propio repositorio. Ninguna depende del código de la otra.
+
+### Lo que ya funciona sin tocar código
+
+Si la otra app publica una notificación normal de Android, la isla ya puede mostrarla. El usuario tiene que activar esa app en *dinamic island → Notificaciones* (o «Todas las apps»).
+
+La notificación sale como tarjeta genérica (icono, app, título y texto) si cumple esto:
+- no es fija (`ongoing`);
+- no es de servicio en primer plano;
+- su importancia es la normal o más alta.
+
+### Si se quieren notificaciones personalizadas (propuesta, aún no hecha)
+
+Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver` exportado y protegido por un permiso propio. La otra app le manda un `Intent` con los datos y el receptor monta un `IslandNotif` y llama a `MediaListenerService.instance?.controller?.postNotification(...)`.
+
+1. **Permiso:** en el `AndroidManifest.xml` de dinamic island, un permiso nuevo:
+   ```
+   <permission android:name="com.dinamicisland.app.permission.POST_ISLAND" android:protectionLevel="signature"/>
+   ```
+   - `signature` solo vale si las dos apps se firman con la misma clave.
+   - Si no, usar `normal` y comprobar el paquete que lo manda.
+2. **Receptor:** acción `com.dinamicisland.app.action.POST`. Extras propuestos: `title`, `text`, `icon` (Bitmap pequeño o recurso), `color` (Int), `duration_ms`, `key` (para actualizar la misma), `tap` (PendingIntent).
+3. **Otra app:** se declara `<uses-permission>` y `<queries><package android:name="com.dinamicisland.app"/></queries>`, y se envía el Intent con `setPackage("com.dinamicisland.app")`.
+4. **Tarjeta propia (opcional):** como las de FotMob o el tiempo, añadiendo un campo nuevo a `IslandNotif` y su vista en `IslandView` (seguir el patrón de `wx`/`fillWeather`).
+
+### Reglas para no romper nada
+
+- No cambies `applicationId` (`com.dinamicisland.app`), la firma, ni los nombres de los ajustes guardados.
+- No quites ni renombres `MediaListenerService`: el sistema lo tiene enlazado como servicio de notificaciones. Si cambia de nombre, el usuario tiene que volver a dar el permiso.
+- Cualquier entrada nueva desde fuera debe pasar por `postNotification`, que ya respeta los modos, las apps excluidas, «Pantalla apagada», etc. No añadas ventanas propias.
+- El estado de la isla se toca solo en el hilo principal.
+- Pasa todos los tests antes de entregar y añade uno para lo nuevo.
+
+---
+
+## 5. Historial corto de versiones
+
+| Versión | Cambios |
+|---|---|
+| 1.x | Isla de Spotify con letra, ajustes de tamaño, posición y color, ocultar con Spotify abierto o en pausa, contador de letras de playlists, arreglo de Clash Royale (modo juego frente a pantalla completa) |
+| 1.8 | Notificaciones de FotMob en la isla |
+| 1.9 | Todas las notificaciones en la isla, bolita, deslizar para quitar |
+| 2.0 | Tarjetas de FotMob con las notificaciones reales, velocidad de la bolita |
+| 2.1 | Pestaña Tiempo y resumen de la mañana |
+| 2.2 | Arreglo: la tarjeta del tiempo salía vacía (la ventana aún no estaba puesta) |
+| 2.3 | Lluvia de Meteored |
+| 2.4 | Arreglo del icono «nublado de noche» |
+| 2.5 | Resumen de la mañana más fiable (descarga de madrugada, reintentos, registro) |
+| 2.6 | Con música, la isla desplegada no se recoge sola |
+| 2.7 | Notificación fija e isla reloj (hora, día, píldora del tiempo) |
