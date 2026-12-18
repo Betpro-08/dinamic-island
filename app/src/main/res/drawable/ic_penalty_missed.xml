@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <!-- red de la portería -->
+    <path android:strokeColor="#80FFFFFF" android:strokeWidth="0.8" android:pathData="M14,15 V33 M19.5,15 V33 M25,15 V33 M30.5,15 V33 M36,15 V33 M9.5,20 H38.5 M9.5,25 H38.5 M9.5,30 H38.5"/>
+    <!-- postes y larguero -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M9,34 V14.5 H39 V34"/>
+    <!-- césped -->
+    <path android:strokeColor="#B3FFFFFF" android:strokeWidth="1.2" android:strokeLineCap="round" android:pathData="M6,34.5 H42"/>
+    <!-- balón dentro de la portería -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M18.5,28 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0"/>
+    <path android:fillColor="#FF1B1F2A" android:pathData="M24,25.6 L26.3,27.3 L25.4,30 H22.6 L21.7,27.3 Z"/>
+    <path android:strokeColor="#FF1B1F2A" android:strokeWidth="0.7" android:pathData="M24,25.6 V22.6 M26.3,27.3 L29.2,26.4 M25.4,30 L27.1,32.6 M22.6,30 L20.9,32.6 M21.7,27.3 L18.8,26.4"/>
+    <!-- círculo tachado -->
+    <path android:strokeColor="#FFFF3B3B" android:strokeWidth="3" android:pathData="M4,24 a20,20 0 1,0 40,0 a20,20 0 1,0 -40,0"/>
+    <path android:strokeColor="#FFFF3B3B" android:strokeWidth="3" android:strokeLineCap="round" android:pathData="M9.9,9.9 L38.1,38.1"/>
+</vector>

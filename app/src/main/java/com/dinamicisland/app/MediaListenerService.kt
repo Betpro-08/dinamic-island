@@ -1,0 +1,353 @@
+package com.dinamicisland.app
+
+import android.content.ComponentName
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.app.ActivityOptions
+import android.app.Notification
+import android.app.PendingIntent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.os.Build
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+
+/**
+ * Servicio de acceso a notificaciones: nos permite leer la sesión multimedia de Spotify
+ * (canción, portada, posición) y controlarla.
+ */
+class MediaListenerService : NotificationListenerService() {
+    private var msm: MediaSessionManager? = null
+    private var controller: IslandController? = null
+
+    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list -> pick(list) }
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        val c = IslandController(this)
+        controller = c
+        instance = this
+        registerReceiver(unlockReceiver, android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_USER_PRESENT); addAction(android.content.Intent.ACTION_SCREEN_ON)
+        }, RECEIVER_NOT_EXPORTED)
+        main.postDelayed({ maybeMorningWeather("servicio iniciado") }, 1500)
+        Morning.schedulePrefetch(this)
+        Persistent.update(this)
+        val m = getSystemService(MediaSessionManager::class.java)
+        msm = m
+        val me = ComponentName(this, MediaListenerService::class.java)
+        runCatching {
+            m.addOnActiveSessionsChangedListener(sessionsListener, me)
+            pick(m.getActiveSessions(me))
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        cleanup()
+        // que Android nos vuelva a conectar (si no, no nos enteraríamos de los desbloqueos)
+        runCatching { requestRebind(ComponentName(this, MediaListenerService::class.java)) }
+        super.onListenerDisconnected()
+    }
+
+    override fun onDestroy() {
+        cleanup()
+        super.onDestroy()
+    }
+
+    private fun cleanup() {
+        runCatching { unregisterReceiver(unlockReceiver) }
+        main.removeCallbacks(wxRetry); wxBusy = false
+        runCatching { msm?.removeOnActiveSessionsChangedListener(sessionsListener) }
+        controller?.destroy()
+        controller = null
+        if (instance === this) instance = null
+    }
+
+    // ------------------------------------------------------------ notificaciones de otras apps
+
+    private val lastContent = HashMap<String, String>()
+    private val removedByUs = HashSet<String>()
+
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        val c = controller ?: return
+        val pkg = sbn.packageName
+        if (pkg == packageName) return
+        val all = Prefs.notifAll(this)
+        if (all) { if (pkg in Prefs.notifMuted(this)) return } else if (pkg !in Prefs.notifApps(this)) return
+        val n = sbn.notification ?: return
+        // fuera: marcador en directo y otras fijas, resúmenes de grupo
+        if ((n.flags and (Notification.FLAG_ONGOING_EVENT or Notification.FLAG_FOREGROUND_SERVICE or Notification.FLAG_GROUP_SUMMARY)) != 0) return
+        // fuera: música (Spotify ya sale en la isla), llamadas, alarmas, descargas y avisos del sistema
+        if (n.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) return
+        if (n.category in SKIP_CATEGORIES) return
+        // fuera: las silenciosas y las que «No molestar» está ocultando
+        val r = Ranking()
+        if (currentRanking?.getRanking(sbn.key, r) == true) {
+            if (r.importance in 1 until android.app.NotificationManager.IMPORTANCE_DEFAULT) return
+            if (!r.matchesInterruptionFilter()) return
+        }
+        val ex = n.extras
+        val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val text = (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.trim().orEmpty()
+        if (title.isBlank() && text.isBlank()) return
+        // repetidas (misma notificación publicada otra vez sin cambios)
+        val content = "$title\n$text"
+        if (lastContent[sbn.key] == content) {
+            // la misma otra vez: si la habíamos quitado nosotros, se vuelve a quitar sin repetirla en la isla
+            if (sbn.key in removedByUs && Prefs.notifOnlyIsland(this) && sbn.isClearable) runCatching { cancelNotification(sbn.key) }
+            return
+        }
+        lastContent[sbn.key] = content
+        if (lastContent.size > 200) lastContent.clear()
+
+        val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString() }.getOrDefault(sbn.packageName)
+        val icon = runCatching { n.getLargeIcon()?.loadDrawable(this)?.let { toBitmap(it) } }.getOrNull()
+            ?: runCatching { toBitmap(packageManager.getApplicationIcon(sbn.packageName)) }.getOrNull()
+        val pi = n.contentIntent
+        val autoCancel = (n.flags and Notification.FLAG_AUTO_CANCEL) != 0
+        val onlyIsland = Prefs.notifOnlyIsland(this)
+        val key = sbn.key
+        val clearable = sbn.isClearable
+        fun deliver(fot: FotCard?) {
+            val cc = controller ?: return
+            val accepted = cc.postNotification(
+                IslandNotif(
+                    key = key, pkg = pkg, app = app,
+                    title = title.ifBlank { app }, text = if (title.isBlank()) "" else text, icon = icon,
+                    tap = pi?.let { { open(it); if (autoCancel && !onlyIsland) runCatching { cancelNotification(key) } } },
+                    fot = fot,
+                ),
+            )
+            // «Solo en la isla»: se quita la de Android (también su aviso emergente) en cuanto sale en la isla
+            if (accepted && onlyIsland && clearable) {
+                removedByUs.add(key)
+                if (removedByUs.size > 200) removedByUs.clear()
+                runCatching { cancelNotification(key) }
+            }
+        }
+        if (pkg == Prefs.FOTMOB) {
+            val extra = listOfNotNull(
+                ex.getCharSequence(Notification.EXTRA_SUB_TEXT), ex.getCharSequence(Notification.EXTRA_SUMMARY_TEXT),
+                ex.getCharSequence(Notification.EXTRA_INFO_TEXT),
+            ).joinToString("\n")
+            logFotmob(title, text, extra, n.getLargeIcon() != null)
+            if (Prefs.fotStyle(this)) {
+                val ev = FotmobParser.parse(title, if (extra.isBlank()) text else "$text\n$extra") { h, a -> scores[scoreKey(h, a)] }
+                if (ev != null) {
+                    rememberScore(ev)
+                    // los escudos pueden tardar un poco la primera vez (luego quedan guardados)
+                    io.execute {
+                        val card = runCatching { FotCards.build(this, ev, network = true) }.getOrNull()
+                        main.post { deliver(card) }
+                    }
+                    return
+                }
+            }
+        }
+        deliver(null)
+    }
+
+    private val io = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    // ------------------------------------------------------------ tiempo de la mañana
+
+    private val unlockReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context, i: android.content.Intent) {
+            // con bloqueo esperamos al desbloqueo; sin bloqueo vale con encender la pantalla
+            if (i.action == android.content.Intent.ACTION_SCREEN_ON &&
+                getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return
+            wxRetries = 0
+            Persistent.update(c)          // por si la quitaste deslizando
+            maybeMorningWeather(if (i.action == android.content.Intent.ACTION_USER_PRESENT) "desbloqueo" else "pantalla encendida")
+        }
+    }
+
+    private var wxBusy = false
+    private var wxRetries = 0
+    private val wxRetry = Runnable { maybeMorningWeather("reintento") }
+
+    /** La primera vez que se desbloquea el móvil a partir de las 5:00 de cada día. */
+    private fun maybeMorningWeather(why: String) {
+        if (!Prefs.wxIsland(this) || Prefs.wxPlace(this) == null) return
+        if (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) < Morning.HOUR) return
+        if (Morning.doneToday(this) || wxBusy) return
+        if (!getSystemService(android.os.PowerManager::class.java).isInteractive) return
+        if (getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return
+        wxBusy = true
+        main.removeCallbacks(wxRetry)
+        Morning.log(this, "Resumen de la mañana ($why)")
+        // deja que termine la animación del desbloqueo antes de abrir la isla
+        main.postDelayed({
+            showWeather(this) { ok, reason ->
+                wxBusy = false
+                if (ok) {
+                    Prefs.sp(this).edit().putString("wx_last_day", Morning.today()).apply()
+                    wxRetries = 0
+                    Morning.log(this, "Mostrado en la isla")
+                } else {
+                    Morning.log(this, "No se pudo mostrar: ${reason ?: "motivo desconocido"}")
+                    // se reintenta solo mientras sigas con el móvil (y en el próximo desbloqueo)
+                    if (wxRetries++ < 10) main.postDelayed(wxRetry, 30_000)
+                }
+            }
+        }, 1200)
+    }
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** Guarda las últimas notificaciones de FotMob tal cual llegan (para ajustar el lector). */
+    private fun logFotmob(title: String, text: String, extra: String, largeIcon: Boolean) {
+        val sp = Prefs.sp(this)
+        val arr = runCatching { org.json.JSONArray(sp.getString("fot_log", "[]")) }.getOrDefault(org.json.JSONArray())
+        val o = org.json.JSONObject().put("t", title).put("x", text).put("e", extra).put("i", largeIcon)
+            .put("at", System.currentTimeMillis())
+        val out = org.json.JSONArray().put(o)
+        for (i in 0 until minOf(arr.length(), 19)) out.put(arr.get(i))
+        sp.edit().putString("fot_log", out.toString()).apply()
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (sbn.key !in removedByUs) lastContent.remove(sbn.key)
+    }
+
+    /** Abre la app en una pestaña (al tocar la tarjeta del tiempo). */
+    fun openApp(tab: Int) {
+        val i = android.content.Intent(this, MainActivity::class.java)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra("tab", tab).putExtra("from_island", true)
+        open(PendingIntent.getActivity(this, tab, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+    }
+
+    /** Abre la notificación (como si la tocaras en la barra de notificaciones). */
+    private fun open(pi: PendingIntent) {
+        runCatching {
+            val opts = if (Build.VERSION.SDK_INT >= 34) {
+                ActivityOptions.makeBasic()
+                    .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                    .toBundle()
+            } else null
+            pi.send(this, 0, null, null, null, null, opts)
+        }
+    }
+
+    private fun toBitmap(d: Drawable): Bitmap {
+        if (d is BitmapDrawable && d.bitmap != null) return d.bitmap
+        val w = d.intrinsicWidth.takeIf { it > 0 } ?: 128
+        val h = d.intrinsicHeight.takeIf { it > 0 } ?: 128
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(b)
+        d.setBounds(0, 0, w, h); d.draw(cv)
+        return b
+    }
+
+    private fun pick(list: List<MediaController>?) {
+        controller?.setController(list?.firstOrNull { it.packageName == IslandController.SPOTIFY })
+    }
+
+    companion object {
+        @Volatile var instance: MediaListenerService? = null
+        fun status(): String? = instance?.controller?.hiddenReason()
+        fun setPreview(on: Boolean) { instance?.controller?.setPreview(on) }
+
+        /** Notificación de prueba desde los ajustes. Devuelve false si el servicio no está activo. */
+        fun testNotification(icon: Bitmap?): Boolean {
+            val c = instance?.controller ?: return false
+            c.postNotification(
+                IslandNotif(
+                    key = "test-" + System.currentTimeMillis(), pkg = "test", app = "Prueba",
+                    title = "⚽ ¡Gol! Local 2 - 1 Visitante",
+                    text = "Así se verán tus notificaciones en la isla. Toca fuera para cerrarla.", icon = icon, tap = null,
+                ),
+            )
+            return true
+        }
+        /** Al abrir la app vuelve la isla que se quitó deslizando. */
+        /** Toque en la notificación fija. */
+        fun summon() { instance?.controller?.summon() }
+
+        fun restoreIsland() {
+            if (!IslandController.swipedAway) return
+            IslandController.swipedAway = false
+            instance?.controller?.evaluate()
+        }
+
+        private val SKIP_CATEGORIES = setOf(
+            Notification.CATEGORY_TRANSPORT, Notification.CATEGORY_CALL, Notification.CATEGORY_ALARM,
+            Notification.CATEGORY_PROGRESS, Notification.CATEGORY_SERVICE, Notification.CATEGORY_SYSTEM,
+            Notification.CATEGORY_STATUS, Notification.CATEGORY_NAVIGATION, Notification.CATEGORY_STOPWATCH,
+        )
+
+        /**
+         * Descarga el tiempo del lugar elegido y lo muestra en la isla. Si no hay red usa el
+         * guardado de hoy. [done] dice si llegó a mostrarse.
+         */
+        fun showWeather(ctx: android.content.Context, done: ((Boolean, String?) -> Unit)? = null) {
+            val app = ctx.applicationContext
+            val place = Prefs.wxPlace(app) ?: run { done?.invoke(false, "No hay lugar elegido"); return }
+            Thread {
+                // al desbloquear la red puede tardar unos segundos en volver
+                waitForNetwork(app, 12_000)
+                var f: Forecast? = null
+                var err: String? = null
+                for (attempt in 0 until 3) {
+                    val r = runCatching { Weather.fetch(app, place) }
+                    f = r.getOrNull()
+                    if (f != null) break
+                    err = r.exceptionOrNull()?.message
+                    Thread.sleep(2500)
+                }
+                // sin red: la previsión de hoy que se descargó de madrugada
+                if (f == null) f = Weather.cached(app, place)?.takeIf { it.date == Morning.today() }
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    val c = instance?.controller
+                    val fc = f
+                    if (c == null) { done?.invoke(false, "El servicio de la isla no está activo"); return@post }
+                    if (fc == null) { done?.invoke(false, "Sin conexión y sin previsión guardada de hoy (${err ?: "?"})"); return@post }
+                    val tap = { instance?.openApp(7) ; Unit }
+                    val ok = c.postNotification(IslandNotif("wx", "weather", "Tiempo", fc.place.name, "", null, tap, wx = fc))
+                    done?.invoke(ok, if (ok) null else c.lastReject)
+                }
+            }.start()
+        }
+
+        private fun waitForNetwork(c: android.content.Context, maxMs: Long) {
+            val cm = c.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+            val end = System.currentTimeMillis() + maxMs
+            while (System.currentTimeMillis() < end) {
+                val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+                if (caps != null && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return
+                Thread.sleep(500)
+            }
+        }
+
+        /** Último marcador de cada partido (para saber quién marca cuando la notificación no lo dice). */
+        private val scores = java.util.concurrent.ConcurrentHashMap<String, Pair<Int, Int>>()
+        private fun scoreKey(h: String, a: String) = FotmobParser.norm(h) + "|" + FotmobParser.norm(a)
+        private fun rememberScore(e: FotEvent) {
+            if (e.home != null && e.away != null && e.homeScore != null && e.awayScore != null) scores[scoreKey(e.home, e.away)] = e.homeScore to e.awayScore
+        }
+
+        /** Notificación de prueba con el diseño de FotMob. */
+        fun testFotmob(ctx: android.content.Context, kind: FotKind): Boolean {
+            val c = instance?.controller ?: return false
+            val ev = when (kind) {
+                FotKind.GOAL -> FotEvent(kind, "Real Madrid", "FC Barcelona", 2, 1, "Vinícius Júnior  78'", true)
+                FotKind.RED_CARD -> FotEvent(kind, "Real Madrid", "FC Barcelona", 2, 1, "Ronald Araújo  64'", null)
+                FotKind.PENALTY_MISSED -> FotEvent(kind, "Real Madrid", "FC Barcelona", 2, 1, "Robert Lewandowski  81'", null)
+                FotKind.HALF_TIME -> FotEvent(kind, "Real Madrid", "FC Barcelona", 1, 1, null, null)
+                else -> FotEvent(FotKind.KICK_OFF, "Real Madrid", "FC Barcelona", 0, 0, null, null)
+            }
+            val app = ctx.applicationContext
+            Thread {
+                val card = runCatching { FotCards.build(app, ev, network = true) }.getOrNull()
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    c.postNotification(IslandNotif("test-fot-" + System.currentTimeMillis(), "test", "FotMob", "FotMob", "", null, null, card))
+                }
+            }.start()
+            return true
+        }
+
+        fun activeModes(): List<Mode> = instance?.controller?.detector?.activeModes() ?: emptyList()
+    }
+}

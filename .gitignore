@@ -1,0 +1,23 @@
+# compilación
+.gradle/
+.kotlin/
+build/
+app/build/
+*.apk
+*.aab
+
+# local
+local.properties
+.localrepo/
+.idea/
+*.iml
+
+# firma (nunca al repositorio)
+keystore/
+keystore.properties
+*.jks
+*.keystore
+
+# capturas que generan los tests
+app/screens/
+screens/

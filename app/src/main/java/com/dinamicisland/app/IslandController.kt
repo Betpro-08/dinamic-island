@@ -1,0 +1,726 @@
+package com.dinamicisland.app
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.view.Choreographer
+import android.provider.Settings
+import android.view.Display
+import android.view.Gravity
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
+import java.net.URL
+import java.util.concurrent.Executors
+
+/** Gestiona la ventana flotante de la isla y decide cuándo mostrarla. */
+class IslandController(base: Context) : IslandActions {
+    private val ctx: Context = base.createWindowContext(
+        base.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY),
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null,
+    )
+    private val wm = ctx.getSystemService(WindowManager::class.java)
+    private val power = ctx.getSystemService(PowerManager::class.java)
+    private val main = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadExecutor()
+    val detector = ModeDetector(ctx)
+
+    private var media: MediaController? = null
+    private var meta: MediaMetadata? = null
+    private var state: PlaybackState? = null
+    private var art: Bitmap? = null
+    private var colors = ArtColors.DEFAULT
+    private var preview = false
+    private val previewStart = SystemClock.elapsedRealtime()
+    private var trackKey: String? = null
+    private var lyrics: List<LrcLine>? = null
+    private val lyricsCache = object : LinkedHashMap<String, List<LrcLine>?>(32, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, List<LrcLine>?>) = size > 40
+    }
+    private var pausedAt = 0L
+    private val notifQueue = ArrayDeque<IslandNotif>()
+    private var currentNotif: IslandNotif? = null
+    private val endNotif = Runnable { finishNotif() }
+    private var lastInteraction = 0L
+    /** Estaba desplegada cuando llegó la notificación: al acabar vuelve a desplegarse. */
+    private var resumeExpanded = false
+    /** Se ha pedido la isla desde la notificación permanente: sin música enseña la hora. */
+    var clockOn = false
+        private set
+    private var clockWx: Forecast? = null
+    private var clockWxLoading = false
+
+    private var island: IslandView? = null
+    private var islandLp: WindowManager.LayoutParams? = null
+    private var shown = false
+    /** La ventana está puesta (puede estar desapareciendo con su animación). */
+    private var attached = false
+    private var notifScheme = ArtColors.DEFAULT
+    private var swipeAnim: android.animation.ValueAnimator? = null
+    private var probe: View? = null
+    private var cutoutCenterY = -1
+    private var policyRunning = false
+    private var frameRunning = false
+
+    private val prefsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "lyrics") { trackKey = null; onMetadata(meta) }
+        if (key == "offset_dp" || key == "offset_x_dp" || key == "width_pct" || key == "height_pct") applyGeometry()
+        if (key == "art_color") updateColors()
+        if (key == "ball_speed") island?.ballSpeed = Prefs.ballSpeed(ctx) / 100f
+        evaluate()
+    }
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            if (i.action == Intent.ACTION_SCREEN_OFF) clockOn = false     // se pide de nuevo cada vez
+            evaluate()
+        }
+    }
+
+    private val cb = object : MediaController.Callback() {
+        override fun onMetadataChanged(m: MediaMetadata?) = onMetadata(m)
+        override fun onPlaybackStateChanged(s: PlaybackState?) = onState(s)
+        override fun onSessionDestroyed() = setController(null)
+    }
+
+    init {
+        Prefs.sp(ctx).registerOnSharedPreferenceChangeListener(prefsListener)
+        ctx.registerReceiver(screenReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_CONFIGURATION_CHANGED)
+        }, Context.RECEIVER_NOT_EXPORTED)
+    }
+
+    fun destroy() {
+        setController(null)
+        Prefs.sp(ctx).unregisterOnSharedPreferenceChangeListener(prefsListener)
+        runCatching { ctx.unregisterReceiver(screenReceiver) }
+        io.shutdownNow()
+    }
+
+    // ------------------------------------------------------------ media
+
+    fun setController(mc: MediaController?) {
+        if (mc?.sessionToken == media?.sessionToken) return
+        media?.unregisterCallback(cb)
+        media = mc
+        if (mc == null) {
+            meta = null; state = null; trackKey = null; lyrics = null; art = null
+            if (!preview) { hide(); removeProbe() } else render()
+            return
+        }
+        mc.registerCallback(cb, main)
+        onMetadata(mc.metadata)
+        onState(mc.playbackState)
+        startPolicy()
+    }
+
+    private fun onMetadata(m: MediaMetadata?) {
+        meta = m
+        if (m == null) { evaluate(); return }
+        val title = m.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
+        val artist = m.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
+        val album = m.getString(MediaMetadata.METADATA_KEY_ALBUM)
+        val dur = m.getLong(MediaMetadata.METADATA_KEY_DURATION)
+        val key = "$title|$artist|${dur / 1000}"
+        art = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: m.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        updateColors()
+        if (art == null) {
+            val uri = m.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI) ?: m.getString(MediaMetadata.METADATA_KEY_ART_URI)
+            if (uri != null && uri.startsWith("http")) io.execute {
+                val b = runCatching { URL(uri).openStream().use { BitmapFactory.decodeStream(it) } }.getOrNull()
+                main.post { if (trackKey == key && b != null) { art = b; updateColors(); render() } }
+            }
+        }
+        if (key != trackKey) {
+            trackKey = key
+            lyrics = null
+            if (Prefs.lyrics(ctx) && title.isNotBlank()) {
+                if (lyricsCache.containsKey(key)) lyrics = lyricsCache[key]
+                else io.execute {
+                    val l = LyricsStore.load(ctx, title, artist) ?: runCatching {
+                        val r = LrcLib.lookup(title, artist, album, dur / 1000)
+                        r.synced?.let { LyricsStore.save(ctx, title, artist, it) }
+                        r.synced?.let { LrcParser.parse(it) }?.takeIf { it.isNotEmpty() }
+                    }.getOrNull()
+                    main.post {
+                        lyricsCache[key] = l
+                        if (trackKey == key) { lyrics = l; render() }
+                    }
+                }
+            }
+        }
+        render()
+        evaluate()
+    }
+
+    private fun updateColors() {
+        val b = art
+        if (!Prefs.artColor(ctx)) { colors = ArtColors.DEFAULT; if (island?.clockMode != true && currentNotif == null) island?.setScheme(colors); return }
+        // Spotify a veces manda la canción antes que su portada: mantenemos el color actual hasta que llegue
+        if (b == null || b.isRecycled) return
+        val key = trackKey
+        io.execute {
+            val sch = runCatching {
+                val small = Bitmap.createScaledBitmap(b.copy(Bitmap.Config.ARGB_8888, false), 32, 32, true)
+                val px = IntArray(32 * 32)
+                small.getPixels(px, 0, 32, 0, 0, 32, 32)
+                ArtColors.fromPixels(px)
+            }.getOrDefault(ArtColors.DEFAULT)
+            main.post { if (trackKey == key) { colors = sch; if (island?.clockMode != true && currentNotif == null) island?.setScheme(sch) } }
+        }
+    }
+
+    /** Vista previa desde los ajustes: muestra la isla aunque no suene nada. */
+    fun setPreview(on: Boolean) {
+        if (preview == on) return
+        preview = on
+        if (on && Settings.canDrawOverlays(ctx)) ensureProbe()
+        if (on) startPolicy()
+        evaluate()
+        if (!on && media == null) removeProbe()
+        render()
+    }
+
+    private fun onState(s: PlaybackState?) {
+        val wasPlaying = isPlaying()
+        state = s
+        if (wasPlaying && !isPlaying()) {
+            pausedAt = SystemClock.elapsedRealtime()
+            main.postDelayed({ evaluate() }, PAUSE_HIDE_MS + 50)
+        }
+        render()
+        evaluate()
+    }
+
+    private fun isPlaying() = when (state?.state) {
+        PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING,
+        PlaybackState.STATE_SKIPPING_TO_NEXT, PlaybackState.STATE_SKIPPING_TO_PREVIOUS,
+        PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM, PlaybackState.STATE_FAST_FORWARDING, PlaybackState.STATE_REWINDING -> true
+        else -> false
+    }
+
+    private fun position(): Long {
+        val s = state ?: return 0
+        var p = s.position
+        if (s.state == PlaybackState.STATE_PLAYING && s.lastPositionUpdateTime > 0) {
+            p += ((SystemClock.elapsedRealtime() - s.lastPositionUpdateTime) * s.playbackSpeed).toLong()
+        }
+        val d = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0
+        return if (d > 0) p.coerceIn(0, d) else p.coerceAtLeast(0)
+    }
+
+    // ------------------------------------------------------------ política
+
+    private val policyTick = object : Runnable {
+        override fun run() {
+            if (media == null && !preview && currentNotif == null && !clockOn) { policyRunning = false; return }
+            evaluate()
+            main.postDelayed(this, if (power.isInteractive) 500 else 5000)
+        }
+    }
+
+    private fun startPolicy() {
+        if (policyRunning) return
+        policyRunning = true
+        main.post(policyTick)
+    }
+
+    /** ¿Por qué no se muestra? null = se muestra. Lo usa también la pantalla de inicio. */
+    fun hiddenReason(): String? {
+        if (!Prefs.enabled(ctx)) return "Isla desactivada"
+        if (!Settings.canDrawOverlays(ctx)) return "Falta el permiso de mostrar sobre otras apps"
+        if (preview) return null
+        return blockedReason(currentNotif != null)
+    }
+
+    /** Reglas comunes; con [forNotif] no hace falta música y Spotify abierto no la oculta. */
+    /** ¿Por qué no hay isla de música? null = hay música que enseñar. */
+    private fun musicReason(): String? {
+        if (media == null || meta == null) return "Spotify no está reproduciendo"
+        if (swipedAway) return "Quitada deslizando (vuelve al abrir la app)"
+        // en pausa se oculta (salvo si está expandida, para poder darle a play otra vez)
+        val musicExpanded = island?.isExpanded == true && island?.clockMode != true
+        if (!isPlaying() && SystemClock.elapsedRealtime() - pausedAt > PAUSE_HIDE_MS && !musicExpanded) return "En pausa"
+        return null
+    }
+
+    /** Sin música y pedida desde la notificación: la isla enseña la hora. */
+    private fun wantsClock() = clockOn && !preview && musicReason() != null
+
+    private fun blockedReason(forNotif: Boolean): String? {
+        val clock = wantsClock()
+        if (!forNotif && !clock) musicReason()?.let { return it }
+        if (!power.isInteractive) return "Pantalla apagada"
+        detector.updateForeground()
+        val fg = detector.foregroundPkg
+        if (!forNotif && !clock && fg == SPOTIFY) return "Spotify está abierto"
+        if (fg != null && fg in Prefs.excluded(ctx)) return "App excluida abierta"
+        val active = detector.activeModes()
+        // Un juego siempre va a pantalla completa: si el modo juego dice «Sí», manda sobre «Pantalla completa»
+        val gameShows = Mode.GAME in active && Prefs.showInMode(ctx, Mode.GAME)
+        val blocking = active.firstOrNull { !Prefs.showInMode(ctx, it) && !(gameShows && it == Mode.FULLSCREEN) }
+        if (blocking != null) return "Modo activo: ${blocking.title}"
+        return null
+    }
+
+    fun evaluate() {
+        if ((media != null || preview || currentNotif != null || clockOn) && Settings.canDrawOverlays(ctx)) ensureProbe()
+        if (hiddenReason() == null) show() else hide()
+        syncClockMode()
+        // con música sonando, desplegada se queda hasta que toques fuera;
+        // en pausa sí se recoge sola al rato (y entonces se oculta)
+        island?.let {
+            if (it.isExpanded && !it.clockMode && !isPlaying() && SystemClock.elapsedRealtime() - lastInteraction > AUTO_COLLAPSE_MS) it.setExpanded(false)
+        }
+    }
+
+    // ------------------------------------------------------------ ventanas
+
+    private fun ensureProbe() {
+        if (probe != null) return
+        val v = View(ctx)
+        v.setOnApplyWindowInsetsListener { _, insets ->
+            detector.fullscreen = !insets.isVisible(WindowInsets.Type.statusBars())
+            val r = insets.displayCutout?.boundingRectTop
+            val cy = if (r != null && !r.isEmpty) r.centerY() else -1
+            if (cy != cutoutCenterY) { cutoutCenterY = cy; applyGeometry() }
+            main.post { evaluate() }
+            insets
+        }
+        val lp = WindowManager.LayoutParams(
+            1, 1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+        if (runCatching { wm.addView(v, lp) }.isSuccess) probe = v
+    }
+
+    private fun removeProbe() {
+        probe?.let { runCatching { wm.removeViewImmediate(it) } }
+        probe = null
+    }
+
+    private fun statusBarHeight(): Int {
+        val id = ctx.resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) ctx.resources.getDimensionPixelSize(id) else ctx.dpi(28)
+    }
+
+    private fun islandY(): Int {
+        val compactH = (ctx.dp(34f) * Prefs.heightPct(ctx) / 100f).toInt()
+        val center = if (cutoutCenterY > 0) cutoutCenterY else statusBarHeight() / 2
+        return (center - compactH / 2 + ctx.dpi(Prefs.offsetDp(ctx))).coerceAtLeast(0)
+    }
+
+    private fun applyGeometry() {
+        val v = island ?: return
+        v.applyScale(Prefs.widthPct(ctx) / 100f, Prefs.heightPct(ctx) / 100f)
+        islandLp?.let { lp ->
+            lp.y = islandY()
+            lp.x = ctx.dpi(Prefs.offsetXDp(ctx))
+            if (shown) runCatching { wm.updateViewLayout(v, lp) }
+        }
+    }
+
+    private fun show() {
+        if (shown) return
+        val v = island ?: IslandView(ctx, this).also { island = it }
+        v.ballSpeed = Prefs.ballSpeed(ctx) / 100f
+        if (!attached) {
+            v.applyScale(Prefs.widthPct(ctx) / 100f, Prefs.heightPct(ctx) / 100f)
+            v.setClockWeather(clockWx)
+            v.setClockMode(wantsClock())
+            v.setScheme(if (currentNotif != null) notifScheme else baseScheme(), animate = false)
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                y = islandY()
+                x = ctx.dpi(Prefs.offsetXDp(ctx))
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                title = "dinamic island"
+            }
+            islandLp = lp
+            if (runCatching { wm.addView(v, lp) }.isFailure) return
+            attached = true
+        }
+        shown = true
+        v.alpha = 1f
+        render()
+        // nace como una bolita en el centro y se abre
+        val notifNow = currentNotif != null
+        v.appear(if (notifNow) Layer.NOTIF else Layer.COMPACT) { if (notifNow) restartNotifTimer(durFor(currentNotif, false)) }
+        startFrames()
+    }
+
+    private fun hide() {
+        if (!shown) return
+        shown = false
+        val v = island ?: return
+        v.disappear { if (!shown) removeNow() }
+    }
+
+    /** Quita la ventana al momento. */
+    private fun removeNow() {
+        swipeAnim?.cancel()
+        val v = island ?: return
+        shown = false
+        v.reset()
+        if (attached) runCatching { wm.removeViewImmediate(v) }
+        attached = false
+        v.alpha = 1f
+        islandLp?.x = ctx.dpi(Prefs.offsetXDp(ctx))
+    }
+
+    // ------------------------------------------------------------ deslizar para quitar
+
+    override fun onSwipe(dx: Float) {
+        val v = island ?: return
+        val lp = islandLp ?: return
+        if (!attached) return
+        swipeAnim?.cancel()
+        lp.x = ctx.dpi(Prefs.offsetXDp(ctx)) + dx.toInt()
+        v.alpha = (1f - kotlin.math.abs(dx) / (ctx.resources.displayMetrics.widthPixels * 0.6f)).coerceIn(0.15f, 1f)
+        runCatching { wm.updateViewLayout(v, lp) }
+    }
+
+    override fun onSwipeEnd(dx: Float, dismiss: Boolean) {
+        val v = island ?: return
+        val lp = islandLp ?: return
+        val base = ctx.dpi(Prefs.offsetXDp(ctx))
+        val sw = ctx.resources.displayMetrics.widthPixels
+        val to = if (dismiss) (if (dx < 0) -sw else sw).toFloat() else 0f
+        val fromA = v.alpha
+        swipeAnim?.cancel()
+        swipeAnim = android.animation.ValueAnimator.ofFloat(dx, to).apply {
+            duration = if (dismiss) 220 else 300
+            interpolator = if (dismiss) android.view.animation.AccelerateInterpolator(1.2f) else android.view.animation.OvershootInterpolator(1.4f)
+            addUpdateListener {
+                if (!attached) return@addUpdateListener
+                val x = it.animatedValue as Float
+                lp.x = base + x.toInt()
+                v.alpha = if (dismiss) fromA * (1 - it.animatedFraction) else fromA + (1 - fromA) * it.animatedFraction
+                runCatching { wm.updateViewLayout(v, lp) }
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
+                override fun onAnimationEnd(a: android.animation.Animator) {
+                    if (cancelled || !dismiss) return
+                    val wasNotif = currentNotif != null && island?.notifShowing == true
+                    removeNow()
+                    if (wasNotif) {
+                        // solo se quita esa notificación; la música vuelve a salir como bolita
+                        main.removeCallbacks(endNotif)
+                        currentNotif = null
+                        if (notifQueue.isNotEmpty()) nextNotif() else evaluate()
+                    } else if (clockOn && musicReason() != null) {
+                        clockOn = false          // el reloj se quita sin tocar la música
+                        evaluate()
+                    } else {
+                        swipedAway = true
+                        evaluate()
+                    }
+                }
+            })
+            start()
+        }
+    }
+
+    // ------------------------------------------------------------ refresco
+
+    /** Avanza la letra en cada fotograma de la pantalla (60/120 Hz) mientras suena. */
+    private val frameCb = object : Choreographer.FrameCallback {
+        override fun doFrame(t: Long) {
+            if (!shown || !power.isInteractive || !(isPlaying() || preview && media == null)) { frameRunning = false; return }
+            island?.tick(currentPos())
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    private fun startFrames() {
+        if (frameRunning || !shown) return
+        frameRunning = true
+        Choreographer.getInstance().postFrameCallback(frameCb)
+    }
+
+    private fun currentPos(): Long =
+        if (media == null && preview) (SystemClock.elapsedRealtime() - previewStart) % DEMO_LEN else position()
+
+    private fun render() {
+        val v = island ?: return
+        if (!shown) return
+        val m = meta
+        if (m == null) {
+            if (!preview) return
+            v.render(IslandState("Vista previa", "dinamic island", null, true, currentPos(), DEMO_LEN, DEMO_LYRICS))
+        } else {
+            v.render(
+                IslandState(
+                    title = m.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty(),
+                    artist = m.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty(),
+                    art = art,
+                    playing = isPlaying(),
+                    posMs = position(),
+                    durMs = m.getLong(MediaMetadata.METADATA_KEY_DURATION),
+                    lyrics = if (Prefs.lyrics(ctx)) lyrics else null,
+                ),
+            )
+        }
+        startFrames()
+    }
+
+    // ------------------------------------------------------------ notificaciones
+
+    /**
+     * Llega una notificación de una app elegida. Devuelve true si va a salir en la isla
+     * (solo entonces se puede quitar la de Android).
+     */
+    /** Por qué no se pudo mostrar la última notificación (para el diagnóstico). */
+    var lastReject: String? = null
+        private set
+
+    fun postNotification(n: IslandNotif): Boolean {
+        lastReject = when {
+            !Prefs.enabled(ctx) -> "Isla desactivada"
+            // el resumen del tiempo no depende de «notificaciones en la isla»
+            n.wx == null && !Prefs.notifEnabled(ctx) -> "Notificaciones en la isla desactivadas"
+            !Settings.canDrawOverlays(ctx) -> "Falta el permiso de mostrar sobre otras apps"
+            !power.isInteractive -> "Pantalla apagada"
+            else -> null
+        }
+        if (lastReject != null) return false
+        detector.updateForeground()
+        if (detector.foregroundPkg == n.pkg) { lastReject = "Ya estás en esa app"; return false }
+        blockedReason(true)?.let { lastReject = it; return false }   // app excluida o modo que la oculta
+        notifQueue.removeAll { it.key == n.key }
+        if (currentNotif?.key == n.key) {                     // actualización de la que se está viendo
+            currentNotif = n
+            island?.setNotifContent(n)
+            if (island?.notifShowing == true) island?.morph(Layer.NOTIF, viaBall = false)
+            return true
+        }
+        notifQueue.addLast(n)
+        while (notifQueue.size > 3) notifQueue.removeFirst()
+        if (currentNotif == null) nextNotif()
+        return currentNotif === n || notifQueue.contains(n)   // false si al final no se pudo abrir
+    }
+
+    private fun nextNotif() {
+        val n = notifQueue.removeFirstOrNull()
+        if (n == null) { currentNotif = null; evaluate(); return }
+        currentNotif = n
+        notifScheme = schemeFor(n)
+        startPolicy()
+        val v = island ?: IslandView(ctx, this).also { island = it }
+        if (!shown) {
+            // no había isla: aparece directamente como bolita que se abre a la notificación
+            v.setNotifContent(n)
+            if (attached) v.setScheme(notifScheme, durationMs = 300)
+            evaluate()
+            if (!shown) { lastReject = hiddenReason() ?: "No se pudo abrir la ventana"; currentNotif = null; notifQueue.clear(); evaluate(); return }
+            restartNotifTimer(durFor(n, false) + 1500)       // por si acaso; se reinicia al terminar de abrirse
+            return
+        }
+        val musicOn = blockedReason(false) == null
+        if (v.isExpanded) { resumeExpanded = true; v.notifyCollapsedForNotif() }
+        if (Prefs.notifBall(ctx)) {
+            // se cierra a la bolita, cambia de color, se abre con la notificación
+            v.morph(Layer.NOTIF, viaBall = true, atBall = {
+                v.setNotifContent(n)
+                v.setScheme(notifScheme, durationMs = ballColorMs())
+            }) { restartNotifTimer(durFor(n, musicOn)) }
+            restartNotifTimer(durFor(n, musicOn) + 3500)
+        } else {
+            v.setScheme(notifScheme)
+            v.showNotif(n, animate = true)
+            restartNotifTimer(durFor(n, false))
+        }
+    }
+
+    /** Cuánto se ve: el tiempo tiene más que leer; con música y bolita, 3 s. */
+    private fun durFor(n: IslandNotif?, musicOn: Boolean): Long = when {
+        n?.wx != null -> WX_MS
+        musicOn && Prefs.notifBall(ctx) -> BALL_NOTIF_MS
+        else -> NOTIF_MS
+    }
+
+    private fun ballColorMs() = (380 * 100L / Prefs.ballSpeed(ctx).coerceAtLeast(25))
+
+    private fun restartNotifTimer(ms: Long) {
+        main.removeCallbacks(endNotif)
+        main.postDelayed(endNotif, ms)
+    }
+
+    private fun finishNotif() {
+        main.removeCallbacks(endNotif)
+        if (currentNotif == null) return
+        currentNotif = null
+        val v = island
+        if (notifQueue.isNotEmpty()) { nextNotif(); return }
+        val back = resumeExpanded
+        resumeExpanded = false
+        if (v != null && shown && blockedReason(false) == null) {
+            if (back) {
+                // vuelve a la isla desplegada, como la dejaste
+                touch()
+                if (Prefs.notifBall(ctx)) v.morph(Layer.EXPANDED, viaBall = true, atBall = { v.setClockMode(wantsClock()); v.setScheme(baseScheme(), durationMs = ballColorMs()); render() })
+                else { v.setClockMode(wantsClock()); v.setScheme(baseScheme()); v.morph(Layer.EXPANDED, viaBall = false) }
+                onExpandedChanged(true)
+            } else if (Prefs.notifBall(ctx)) {
+                // vuelve a la bolita, recupera el color de la canción y se abre a la música
+                v.morph(Layer.COMPACT, viaBall = true, atBall = { v.setClockMode(wantsClock()); v.setScheme(baseScheme(), durationMs = ballColorMs()); render() })
+            } else {
+                v.setClockMode(wantsClock())
+                v.hideNotif()
+                v.setScheme(baseScheme())
+            }
+        } else {
+            evaluate()   // sin música: la isla se cierra a la bolita y desaparece
+        }
+    }
+
+    private fun schemeFor(n: IslandNotif): ArtColors.Scheme {
+        n.fot?.let { return Crests.scheme(it.color) }
+        n.wx?.let { return Weather.scheme(it) }
+        val b = n.icon
+        if (!Prefs.artColor(ctx) || b == null) return colors
+        return runCatching {
+            val small = Bitmap.createScaledBitmap(b.copy(Bitmap.Config.ARGB_8888, false), 32, 32, true)
+            val px = IntArray(32 * 32)
+            small.getPixels(px, 0, 32, 0, 0, 32, 32)
+            ArtColors.fromPixels(px)
+        }.getOrDefault(colors)
+    }
+
+    override fun onNotifTapped() {
+        val n = currentNotif
+        n?.tap?.invoke()
+        notifQueue.clear()
+        finishNotif()
+    }
+
+    /** Tocar fuera durante la notificación: la quita y la isla vuelve a su tamaño normal. */
+    override fun onNotifDismissed() { resumeExpanded = false; finishNotif() }
+
+    // ------------------------------------------------------------ acciones
+
+    override fun prev() { touch(); media?.transportControls?.skipToPrevious() }
+    override fun next() { touch(); media?.transportControls?.skipToNext() }
+    override fun playPause() {
+        touch()
+        val tc = media?.transportControls ?: return
+        if (isPlaying()) tc.pause() else tc.play()
+    }
+    override fun seekTo(ms: Long) { touch(); media?.transportControls?.seekTo(ms) }
+    override fun onExpandedChanged(expanded: Boolean) { touch() }
+    private fun touch() { lastInteraction = SystemClock.elapsedRealtime() }
+
+    // ------------------------------------------------------------ reloj (notificación permanente)
+
+    /** Tocar la notificación permanente: saca la isla (la música si suena; si no, la hora). */
+    fun summon() {
+        swipedAway = false
+        clockOn = true
+        loadClockWeather(force = false)
+        startPolicy()
+        if (Settings.canDrawOverlays(ctx)) ensureProbe()
+        evaluate()
+    }
+
+    private val clockScheme = ArtColors.Scheme(0xFF1F1F2B.toInt(), 0xFF09090E.toInt(), 0xFFB79CFF.toInt(), 0xFF7CE0FF.toInt())
+
+    /** Colores de la isla cuando no hay notificación: los de la canción o los del reloj. */
+    private fun baseScheme(): ArtColors.Scheme {
+        if (!wantsClock()) return colors
+        val f = clockWx
+        return if (Prefs.clockPillWeather(ctx) && f != null) Weather.scheme(f) else clockScheme
+    }
+
+    /** Cambia entre música y reloj pasando por la bolita. */
+    private fun syncClockMode() {
+        val v = island ?: return
+        if (!shown || currentNotif != null) return
+        val want = wantsClock()
+        if (v.clockMode == want) return
+        v.morph(Layer.COMPACT, viaBall = true, atBall = {
+            v.setClockMode(want)
+            v.setScheme(baseScheme(), durationMs = ballColorMs())
+            render()
+        })
+    }
+
+    private fun loadClockWeather(force: Boolean) {
+        val place = Prefs.wxPlace(ctx) ?: return
+        if (clockWx == null) clockWx = Weather.cached(ctx, place)?.takeIf { it.date == Morning.today() }
+        island?.setClockWeather(clockWx)
+        val age = System.currentTimeMillis() - Prefs.sp(ctx).getLong("wx_cache_at", 0)
+        if (clockWxLoading || (!force && clockWx != null && age < 30 * 60_000L)) return
+        clockWxLoading = true
+        io.execute {
+            val f = runCatching { Weather.fetch(ctx, place) }.getOrNull()
+            main.post {
+                clockWxLoading = false
+                if (f != null) clockWx = f
+                island?.setClockWeather(clockWx)
+                if (island?.clockMode == true && currentNotif == null) island?.setScheme(baseScheme())
+            }
+        }
+    }
+
+    override fun onClockPillChanged(weather: Boolean) {
+        touch()
+        if (weather && clockWx == null) {
+            if (Prefs.wxPlace(ctx) == null) {
+                android.widget.Toast.makeText(ctx, "Elige tu ciudad en la pestaña Tiempo de dinamic island", android.widget.Toast.LENGTH_LONG).show()
+                return
+            }
+            loadClockWeather(force = true)
+            return
+        }
+        if (island?.clockMode == true && currentNotif == null) island?.setScheme(baseScheme(), durationMs = 900)
+    }
+
+    companion object {
+        const val SPOTIFY = "com.spotify.music"
+        const val PAUSE_HIDE_MS = 700L
+        const val AUTO_COLLAPSE_MS = 10_000L
+        const val DEMO_LEN = 24_000L
+        const val NOTIF_MS = 6_000L
+        /** Tiempo que se ve la notificación cuando interrumpe a la música con la bolita. */
+        const val BALL_NOTIF_MS = 3_000L
+        const val WX_MS = 9_000L
+        /** La isla se ha quitado deslizando; vuelve al abrir la app. */
+        @Volatile var swipedAway = false
+        val DEMO_LYRICS = LrcParser.parse(
+            "[00:00.50]Así se verá la letra\n[00:05.00]avanzando con la canción\n" +
+                "[00:10.00]ajusta el tamaño y la posición\n[00:15.50]hasta que encaje con tu cámara\n[00:20.50]♪",
+        )
+    }
+}
