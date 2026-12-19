@@ -276,3 +276,10 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 - Las diarias no las ocultan los modos «tranquilos» (`DAILY_IGNORES`: no molestar, hora de dormir, silencio, ahorro, avión, carga).
 - `scheduleNextDaily()`: si estás usando el móvil justo a la hora, sale en ese momento.
 - Registro visible en Diarias.
+
+## 2.11 — Diarias: cambiar la hora las rearma
+
+- Ya no hay límite de una al día: lo hecho se guarda como «día@hora» (`wx_done_slot`, `pausa_done_slot`). Si cambias la hora, vuelve a salir; al cambiarla se quita también el «Recuérdamelo» pendiente.
+- El tiempo también se marca como hecho solo cuando se abre en pantalla (`pendingDailyWx`).
+- No se muestran con el instalador o la pantalla de permisos delante (tapan la isla): se reintenta.
+- A su hora (o al cambiarla) se apunta en el registro por qué no sale, si no sale.

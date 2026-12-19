@@ -60,7 +60,7 @@ class QuietTest {
         ShadowSettings.setCanDrawOverlays(true)
         Mode.entries.forEach { Prefs.setShowInMode(app, it, true) }
         Prefs.setShowInMode(app, Mode.DND, false)
-        Prefs.sp(app).edit().remove("pausa_last_day").apply()
+        Prefs.sp(app).edit().remove("pausa_done_slot").apply()
         val nm = app.getSystemService(NotificationManager::class.java)
         nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
         val c = IslandController(app)
@@ -75,5 +75,20 @@ class QuietTest {
         ShadowLooper.idleMainLooper(10, java.util.concurrent.TimeUnit.SECONDS)
         nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
         c.destroy()
+    }
+
+    /** 2.11: si cambias la hora, vuelve a salir (sin límite de una al día). */
+    @Test fun changingTimeRearmsDaily() {
+        val app = RuntimeEnvironment.getApplication()
+        Prefs.setPausaDaily(app, true)
+        Prefs.setPausaSnooze(app, 0L)
+        Prefs.setPausaAt(app, 600)
+        Daily.markDone(app, Daily.STUDY)
+        assertTrue(Daily.doneToday(app, Daily.STUDY))
+        Prefs.setPausaAt(app, 650)
+        assertFalse(Daily.doneToday(app, Daily.STUDY))
+        Prefs.setPausaAt(app, 600)
+        assertTrue(Daily.doneToday(app, Daily.STUDY))
+        Prefs.sp(app).edit().remove("pausa_done_slot").apply()
     }
 }

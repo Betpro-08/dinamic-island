@@ -523,6 +523,10 @@ class IslandController(base: Context) : IslandActions {
         if (lastReject != null) return false
         detector.updateForeground()
         if (detector.foregroundPkg == n.pkg) { lastReject = "Ya estás en esa app"; return false }
+        // el instalador y las pantallas de permisos tapan las ventanas de otras apps: no se vería
+        if (isDaily(n) && detector.foregroundPkg?.let { "packageinstaller" in it || "permissioncontroller" in it } == true) {
+            lastReject = "Instalador abierto (no se vería)"; return false
+        }
         blockedReason(true, daily = isDaily(n))?.let { lastReject = it; return false }   // app excluida o modo que la oculta
         notifQueue.removeAll { it.key == n.key }
         if (currentNotif?.key == n.key) {                     // actualización de la que se está viendo
@@ -571,14 +575,20 @@ class IslandController(base: Context) : IslandActions {
         }
     }
 
-    /** Diaria de estudio pendiente: solo se da por hecha cuando de verdad se abre en pantalla. */
+    /** Diarias pendientes: solo se dan por hechas cuando de verdad se abren en pantalla. */
     var pendingDailyStudy = false
+    var pendingDailyWx = false
 
     private fun onShown(n: IslandNotif) {
         if (n.study != null && pendingDailyStudy) {
             pendingDailyStudy = false
             Daily.markDone(ctx, Daily.STUDY)
             Morning.log(ctx, "📚 Día de estudio mostrado en la isla")
+        }
+        if (n.wx != null && pendingDailyWx) {
+            pendingDailyWx = false
+            Daily.markDone(ctx, Daily.WX)
+            Morning.log(ctx, "☀ Tiempo mostrado en la isla")
         }
     }
 

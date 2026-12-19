@@ -38,15 +38,28 @@ object Daily {
         else -> Prefs.pausaDaily(c) && Pausa.installed(c)
     }
 
-    fun doneToday(c: Context, id: String) = when (id) {
-        WX -> Morning.doneToday(c)
-        else -> Prefs.sp(c).getString("pausa_last_day", null) == Morning.today()
-    }
+    /** Hoy y a esta hora: si cambias la hora, vuelve a salir (sin límite de una al día). */
+    private fun slot(c: Context, id: String) = "${Morning.today()}@${at(c, id)}"
+    private fun slotKey(id: String) = if (id == WX) "wx_done_slot" else "pausa_done_slot"
+
+    fun doneToday(c: Context, id: String) = Prefs.sp(c).getString(slotKey(id), null) == slot(c, id)
 
     fun markDone(c: Context, id: String) {
         val k = if (id == WX) "wx_last_day" else "pausa_last_day"
-        Prefs.sp(c).edit().putString(k, Morning.today()).apply()
+        Prefs.sp(c).edit().putString(k, Morning.today()).putString(slotKey(id), slot(c, id)).apply()
         if (id == STUDY) Prefs.setPausaSnooze(c, 0L)
+    }
+
+    /** Por qué no sale ahora (para el registro). */
+    fun whyNot(c: Context, id: String, nowMin: Int = nowMin(), now: Long = System.currentTimeMillis()): String {
+        val snooze = if (id == STUDY) Prefs.pausaSnooze(c) else 0L
+        return when {
+            !enabled(c, id) -> "desactivada"
+            snooze > now -> "pospuesta con «Recuérdamelo» hasta las " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(snooze))
+            nowMin < at(c, id) -> "aún no son las ${fmt(at(c, id))}"
+            doneToday(c, id) -> "ya salió hoy a las ${fmt(at(c, id))}"
+            else -> "toca"
+        }
     }
 
     fun nowMin(): Int = Calendar.getInstance().let { it.get(Calendar.HOUR_OF_DAY) * 60 + it.get(Calendar.MINUTE) }

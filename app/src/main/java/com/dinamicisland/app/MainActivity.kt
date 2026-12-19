@@ -1313,7 +1313,7 @@ class MainActivity : Activity() {
     private fun dailyScreen(): View {
         val col = column()
         backTo(col)
-        col.addView(header("Notificaciones diarias", "Salen la primera vez que desbloqueas el móvil a partir de su hora"))
+        col.addView(header("Notificaciones diarias", "Salen la primera vez que desbloqueas el móvil a partir de su hora. Si cambias la hora, vuelven a salir."))
 
         col.addView(section("Horas"))
         val h = card()
@@ -1321,7 +1321,7 @@ class MainActivity : Activity() {
             setOnClickListener { pickTime(Prefs.wxAt(this@MainActivity)) { Prefs.setWxAt(this@MainActivity, it); Prefs.sp(this@MainActivity).edit().remove("wx_job_at").apply(); Morning.schedulePrefetch(this@MainActivity); MediaListenerService.rescheduleDaily(); show(9) } }
         })
         h.addView(row("📚", "Día de estudio (Pausa)", if (Daily.enabled(this, Daily.STUDY)) (if (Prefs.pausaNextDay(this)) "Para el día siguiente" else "Para ese mismo día") else "Desactivado o sin Pausa", timeChip(Prefs.pausaAt(this))).apply {
-            setOnClickListener { pickTime(Prefs.pausaAt(this@MainActivity)) { Prefs.setPausaAt(this@MainActivity, it); MediaListenerService.rescheduleDaily(); show(9) } }
+            setOnClickListener { pickTime(Prefs.pausaAt(this@MainActivity)) { Prefs.setPausaAt(this@MainActivity, it); Prefs.setPausaSnooze(this@MainActivity, 0L); MediaListenerService.rescheduleDaily(); show(9) } }
         })
         col.addView(h, cardLp())
 

@@ -199,16 +199,21 @@ class MediaListenerService : NotificationListenerService() {
      * (el tiempo a las 5:00, el día de estudio de Pausa a la que elijas). Si tocan varias a la vez,
      * salen una detrás de otra en el orden de prioridad de los ajustes.
      */
-    private fun maybeDaily(why: String) {
+    internal fun maybeDaily(why: String) {
         if (wxBusy) return
         if (!getSystemService(android.os.PowerManager::class.java).isInteractive) return
         if (getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return
         val due = Daily.due(this)
-        if (due.isEmpty()) { scheduleNextDaily(); return }
+        if (due.isEmpty()) {
+            if (why == "a su hora" || why == "hora cambiada") Daily.order(this).filter { Daily.enabled(this, it) }.forEach {
+                Morning.log(this, "${Daily.emoji(it)} ${Daily.title(it)}: no sale (${Daily.whyNot(this, it)})")
+            }
+            scheduleNextDaily(); return
+        }
         if (Daily.STUDY in due) Morning.log(this, "📚 Día de estudio ($why)")
         wxBusy = true
         main.removeCallbacks(wxRetry)
-        if (Daily.WX in due) Morning.log(this, "Resumen de la mañana ($why)")
+        if (Daily.WX in due) Morning.log(this, "☀ Tiempo de la mañana ($why)")
         // deja que termine la animación del desbloqueo antes de abrir la isla
         main.postDelayed({ runDaily(due, 0, force = false) }, 1200)
     }
@@ -217,17 +222,20 @@ class MediaListenerService : NotificationListenerService() {
     private fun runDaily(list: List<String>, i: Int, force: Boolean) {
         if (i >= list.size) { wxBusy = false; if (!force) scheduleNextDaily(); return }
         when (list[i]) {
-            Daily.WX -> showWeather(this) { ok, reason ->
-                if (ok) {
-                    if (!force) Daily.markDone(this, Daily.WX)
-                    wxRetries = 0
-                    Morning.log(this, if (force) "Prueba: mostrado en la isla" else "Mostrado en la isla")
-                } else {
-                    Morning.log(this, "No se pudo mostrar: ${reason ?: "motivo desconocido"}")
-                    // se reintenta solo mientras sigas con el móvil (y en el próximo desbloqueo)
-                    if (!force && wxRetries++ < 10) main.postDelayed(wxRetry, 30_000)
+            Daily.WX -> {
+                controller?.pendingDailyWx = !force
+                showWeather(this) { ok, reason ->
+                    if (ok) {
+                        wxRetries = 0
+                        if (force) Morning.log(this, "Prueba: mostrado en la isla")
+                    } else {
+                        controller?.pendingDailyWx = false
+                        Morning.log(this, "☀ Tiempo: no se pudo mostrar (${reason ?: "motivo desconocido"})")
+                        // se reintenta solo mientras sigas con el móvil (y en el próximo desbloqueo)
+                        if (!force && wxRetries++ < 10) main.postDelayed(wxRetry, 30_000)
+                    }
+                    runDaily(list, i + 1, force)
                 }
-                runDaily(list, i + 1, force)
             }
             else -> {
                 controller?.pendingDailyStudy = !force
@@ -266,7 +274,7 @@ class MediaListenerService : NotificationListenerService() {
     /** Pone una notificación propia en la isla. */
     fun post(n: IslandNotif): Boolean = controller?.postNotification(n) ?: false
 
-    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    internal val main = android.os.Handler(android.os.Looper.getMainLooper())
 
     /** Guarda las últimas notificaciones de FotMob tal cual llegan (para ajustar el lector). */
     private fun logFotmob(title: String, text: String, extra: String, largeIcon: Boolean) {
@@ -351,7 +359,12 @@ class MediaListenerService : NotificationListenerService() {
         }
 
         /** Tras cambiar una hora en los ajustes. */
-        fun rescheduleDaily() { instance?.scheduleNextDaily() }
+        fun rescheduleDaily() {
+            val s = instance ?: return
+            s.scheduleNextDaily()
+            // si la nueva hora ya ha pasado, sale enseguida
+            s.main.postDelayed({ s.maybeDaily("hora cambiada") }, 1500)
+        }
 
         fun testStudy(): Boolean = instance?.post(Pausa.studyNotif(instance!!)) ?: false
 
