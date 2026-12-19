@@ -92,7 +92,7 @@ class PausaTest {
         val h = ctx.dpi(760)
         // 1. recién abierta
         val v = studyView()
-        save(host(v), ctx.dpi(330), "study_1.png")
+        save(host(v), ctx.dpi(330), "study_1.png", idleMs = 500)
         val s = v.studyUi
         // 2. pulsas «Hora inicio»: reloj de las horas
         s.tapTime(1)
@@ -111,7 +111,8 @@ class PausaTest {
         s.dial.set(true, 18, 30, false); s.picked(30)
         ShadowLooper.idleMainLooper(3, java.util.concurrent.TimeUnit.SECONDS)
         assertEquals(18 * 60 + 30, s.end)
-        save(host(v), ctx.dpi(400), "study_4_anadir.png")
+        s.touched()   // (al tocar la tarjeta vuelven a contar los 5 s)
+        save(host(v), ctx.dpi(400), "study_4_anadir.png", idleMs = 500)
         // 5. Añadir: se manda y se vacía para otro intervalo
         s.add()
         assertEquals(16 * 60 + 30 to 18 * 60 + 30, added)

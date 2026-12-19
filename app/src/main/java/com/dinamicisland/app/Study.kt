@@ -514,9 +514,22 @@ class StudyUi(private val ctx: Context, private val host: StudyHost) {
         remindPill.color = if (editing == 3) ORANGE_ON else ORANGE
     }
 
+    /**
+     * Si no la tocas en 5 s, se cierra sola (con el cierre especial). Cada toque vuelve a contar los 5 s;
+     * con el reloj abierto no se cierra.
+     */
+    fun armIdle(extra: Long = 0) {
+        ui.removeCallbacks(autoClose)
+        if (card != null && !closing && editing == 0) ui.postDelayed(autoClose, AUTO_CLOSE_MS + extra)
+    }
+
+    /** Cualquier toque en la tarjeta. */
+    fun touched() = armIdle()
+
     /** Las sub-islas salen una detrás de otra cuando la isla ya está abierta. */
     fun showSubs(animate: Boolean) {
         if (card == null || closing) return
+        armIdle(if (animate) 450 else 0)   // 5 s desde que se ve entera
         subs.visibility = View.VISIBLE
         if (!animate) {
             startPill.showNow(); endPill.showNow(); remindPill.showNow()
@@ -624,6 +637,7 @@ class StudyUi(private val ctx: Context, private val host: StudyHost) {
     private fun closePanel(done: (() -> Unit)? = null) {
         editing = 0
         paintValues()
+        armIdle()
         panel.disappear { setWrap(0, true) { done?.invoke() } }
     }
 

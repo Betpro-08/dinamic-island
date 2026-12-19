@@ -310,3 +310,7 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
   - El receptor se registra con `RECEIVER_EXPORTED` (son avisos protegidos del sistema) y también en `KeepAliveService`.
   - Plan B sin avisos: si a su hora el móvil está bloqueado, se mira cada 1,5 s si ya se desbloqueó (`unlockPoll`) y entonces salen. Con el móvil en reposo no gasta: el temporizador se para hasta que se enciende la pantalla.
   - El Registro dice si «Mantener activa» está funcionando y por qué vía se vio el desbloqueo (`last_unlock_at` = aviso, `last_unlock_poll_at` = comprobación).
+
+## 2.17
+
+- La tarjeta del día de estudio se cierra sola (cierre especial) si no la tocas en 5 s desde que se ve entera. Cada toque vuelve a contar los 5 s (`Study.touched()`, desde `IslandView.onInterceptTouchEvent`); con el reloj abierto no se cierra.

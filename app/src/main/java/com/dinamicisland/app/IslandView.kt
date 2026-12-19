@@ -966,6 +966,7 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
     }
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN && study.active) study.touched()
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> if (canSwipe()) startTracking(e) else tracking = false
             MotionEvent.ACTION_MOVE -> if (tracking) {
