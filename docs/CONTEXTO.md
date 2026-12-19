@@ -293,3 +293,7 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 - A su hora, además del temporizador interno, salta una alarma del sistema (`DailyAlarmReceiver`, `setAndAllowWhileIdle`): el temporizador se para con el móvil en reposo.
 - Al abrir la app también se comprueba si toca alguna diaria.
 - Diagnóstico en el Registro: último desbloqueo detectado (`last_unlock_at`) y próxima comprobación (`daily_next_at`). Si a su hora el móvil está bloqueado, se apunta.
+
+## 2.14
+
+- Al desbloquear, Android aún puede decir que el móvil está bloqueado durante la animación: antes la diaria se descartaba en silencio. Ahora se espera (0,7 s y reintentos cada 0,6 s, hasta ~5 s) a que diga que está desbloqueado.

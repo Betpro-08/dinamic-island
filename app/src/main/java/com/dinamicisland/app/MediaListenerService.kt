@@ -68,7 +68,7 @@ class MediaListenerService : NotificationListenerService() {
         main.removeCallbacks(quietOff)
         Quiet.setActive(this, false)
         runCatching { unregisterReceiver(unlockReceiver) }
-        main.removeCallbacks(wxRetry); main.removeCallbacks(dailyCheck); wxBusy = false
+        main.removeCallbacks(wxRetry); main.removeCallbacks(dailyCheck); main.removeCallbacks(afterUnlock); wxBusy = false
         runCatching { msm?.removeOnActiveSessionsChangedListener(sessionsListener) }
         controller?.destroy()
         controller = null
@@ -190,7 +190,21 @@ class MediaListenerService : NotificationListenerService() {
             wxRetries = 0
             Prefs.sp(c).edit().putLong("last_unlock_at", System.currentTimeMillis()).apply()
             Persistent.update(c)          // por si la quitaste deslizando
-            maybeDaily(if (i.action == android.content.Intent.ACTION_USER_PRESENT) "desbloqueo" else "pantalla encendida")
+            // justo al desbloquear Android aún puede decir que está bloqueado (animación de desbloqueo): se espera un poco
+            unlockTries = 0
+            main.removeCallbacks(afterUnlock)
+            main.postDelayed(afterUnlock, 700)
+        }
+    }
+
+    private var unlockTries = 0
+    private val afterUnlock: Runnable = object : Runnable {
+        override fun run() {
+            val locked = !getSystemService(android.os.PowerManager::class.java).isInteractive ||
+                getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+            if (locked && unlockTries++ < 8) { main.postDelayed(this, 600); return }
+            if (locked) Morning.log(this@MediaListenerService, "Desbloqueo detectado, pero Android sigue diciendo que está bloqueado")
+            maybeDaily("desbloqueo")
         }
     }
 
