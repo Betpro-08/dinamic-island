@@ -31,7 +31,7 @@ class MediaListenerService : NotificationListenerService() {
         instance = this
         registerReceiver(unlockReceiver, android.content.IntentFilter().apply {
             addAction(android.content.Intent.ACTION_USER_PRESENT); addAction(android.content.Intent.ACTION_SCREEN_ON)
-        }, RECEIVER_NOT_EXPORTED)
+        }, RECEIVER_EXPORTED)   // son avisos protegidos del sistema: ninguna otra app puede mandarlos
         // justo después de actualizar la app suele seguir delante la pantalla del instalador, que tapa la isla:
         // en ese caso se espera un poco (o al próximo desbloqueo)
         val updatedAgo = System.currentTimeMillis() - runCatching { packageManager.getPackageInfo(packageName, 0).lastUpdateTime }.getOrDefault(0L)
@@ -68,7 +68,7 @@ class MediaListenerService : NotificationListenerService() {
         main.removeCallbacks(quietOff)
         Quiet.setActive(this, false)
         runCatching { unregisterReceiver(unlockReceiver) }
-        main.removeCallbacks(wxRetry); main.removeCallbacks(dailyCheck); main.removeCallbacks(afterUnlock); wxBusy = false
+        main.removeCallbacks(wxRetry); main.removeCallbacks(dailyCheck); main.removeCallbacks(afterUnlock); main.removeCallbacks(unlockPoll); unlockPolling = false; wxBusy = false
         runCatching { msm?.removeOnActiveSessionsChangedListener(sessionsListener) }
         controller?.destroy()
         controller = null
@@ -197,8 +197,21 @@ class MediaListenerService : NotificationListenerService() {
         }
     }
 
-    private var unlockTries = 0
-    private val afterUnlock: Runnable = object : Runnable {
+    private var unlockPolling = false
+    private val unlockPoll: Runnable = object : Runnable {
+        override fun run() {
+            if (Daily.due(this@MediaListenerService).isEmpty()) { unlockPolling = false; return }
+            val locked = !getSystemService(android.os.PowerManager::class.java).isInteractive ||
+                getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+            if (locked) { main.postDelayed(this, 1500); return }
+            unlockPolling = false
+            Prefs.sp(this@MediaListenerService).edit().putLong("last_unlock_poll_at", System.currentTimeMillis()).apply()
+            maybeDaily("desbloqueo")
+        }
+    }
+
+    internal var unlockTries = 0
+    internal val afterUnlock: Runnable = object : Runnable {
         override fun run() {
             val locked = !getSystemService(android.os.PowerManager::class.java).isInteractive ||
                 getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
@@ -223,7 +236,11 @@ class MediaListenerService : NotificationListenerService() {
         val locked = !getSystemService(android.os.PowerManager::class.java).isInteractive ||
             getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
         if (locked) {
-            if (why == "a su hora" && Daily.due(this).isNotEmpty()) Morning.log(this, "Es la hora, pero el móvil está bloqueado: sale al desbloquear")
+            if (Daily.due(this).isNotEmpty()) {
+                if (why == "a su hora") Morning.log(this, "Es la hora, pero el móvil está bloqueado: sale al desbloquear")
+                // por si el aviso de desbloqueo no llega: se mira cada poco si ya está desbloqueado
+                if (!unlockPolling) { unlockPolling = true; main.postDelayed(unlockPoll, 1500) }
+            }
             return
         }
         val due = Daily.due(this)
@@ -386,6 +403,14 @@ class MediaListenerService : NotificationListenerService() {
             if (list.isEmpty()) return false
             s.runDaily(list, 0, force = true)
             return true
+        }
+
+        /** Desbloqueo avisado desde otro sitio (servicio que la mantiene activa). */
+        fun onUnlock(src: String) {
+            val s = instance ?: return
+            Prefs.sp(s).edit().putLong("last_unlock_at", System.currentTimeMillis()).apply()
+            s.unlockTries = 0; s.main.removeCallbacks(s.afterUnlock)
+            s.main.postDelayed(s.afterUnlock, 700)
         }
 
         /** Comprobar ahora si toca alguna diaria (alarma, al abrir la app...). */

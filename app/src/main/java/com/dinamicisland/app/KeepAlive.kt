@@ -25,7 +25,20 @@ class KeepAliveService : Service() {
         return START_STICKY
     }
 
+    /** El aviso de desbloqueo también llega aquí, por si al servicio de la isla no le llega. */
+    private val unlock = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            if (i.action == Intent.ACTION_USER_PRESENT) MediaListenerService.onUnlock("aviso del sistema")
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        registerReceiver(unlock, android.content.IntentFilter(Intent.ACTION_USER_PRESENT), RECEIVER_EXPORTED)
+    }
+
     override fun onDestroy() {
+        runCatching { unregisterReceiver(unlock) }
         running = false
         super.onDestroy()
     }

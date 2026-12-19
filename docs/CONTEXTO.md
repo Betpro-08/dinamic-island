@@ -303,3 +303,10 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 - En el Motorola la app se congela en segundo plano y el aviso de desbloqueo (`USER_PRESENT`) no le llega hasta que se abre: las diarias solo salían al abrir la app.
 - `KeepAlive.kt`: servicio en primer plano (`specialUse`) mientras haya alguna diaria activada y el ajuste «Mantener activa» (`keep_alive`, por defecto sí) esté encendido. Usa la notificación fija (`Persistent.build`, mismo id 4242).
 - `BootReceiver` lo vuelve a arrancar al reiniciar el móvil o al actualizar la app.
+
+## 2.16
+
+- En el móvil el aviso de desbloqueo nunca llegaba («Último desbloqueo detectado: ninguno», aunque la alarma de la hora sí saltó). Cambios:
+  - El receptor se registra con `RECEIVER_EXPORTED` (son avisos protegidos del sistema) y también en `KeepAliveService`.
+  - Plan B sin avisos: si a su hora el móvil está bloqueado, se mira cada 1,5 s si ya se desbloqueó (`unlockPoll`) y entonces salen. Con el móvil en reposo no gasta: el temporizador se para hasta que se enciende la pantalla.
+  - El Registro dice si «Mantener activa» está funcionando y por qué vía se vio el desbloqueo (`last_unlock_at` = aviso, `last_unlock_poll_at` = comprobación).

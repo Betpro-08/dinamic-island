@@ -1366,7 +1366,9 @@ class MainActivity : Activity() {
             val hm = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale("es"))
             val unlock = sp.getLong("last_unlock_at", 0L).takeIf { it > 0 }?.let { hm.format(java.util.Date(it)) } ?: "ninguno todavía"
             val next = sp.getLong("daily_next_at", 0L).takeIf { it > System.currentTimeMillis() }?.let { hm.format(java.util.Date(it)) } ?: "—"
-            r.addView(text("Último desbloqueo detectado: $unlock\nPróxima comprobación: $next", 11.5f, 0xFFAAAABB.toInt(), false)
+            val poll = sp.getLong("last_unlock_poll_at", 0L).takeIf { it > 0 }?.let { hm.format(java.util.Date(it)) } ?: "ninguno todavía"
+            val alive = if (KeepAliveService.running) "sí" else "no"
+            r.addView(text("Mantener activa funcionando: $alive\nÚltimo desbloqueo avisado por Android: $unlock\nÚltimo desbloqueo visto por la app: $poll\nPróxima comprobación: $next", 11.5f, 0xFFAAAABB.toInt(), false)
                 .apply { setPadding(dpi(18), dpi(14), dpi(18), 0); setLineSpacing(0f, 1.2f) })
             r.addView(text(log.reversed().joinToString("\n") { "${fmt.format(java.util.Date(it.first))}  ${it.second}" },
                 11.5f, 0xFF77778A.toInt(), false).apply { setPadding(dpi(18), dpi(14), dpi(18), dpi(14)); setLineSpacing(0f, 1.2f) })
