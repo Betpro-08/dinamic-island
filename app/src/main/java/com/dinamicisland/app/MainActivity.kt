@@ -1318,10 +1318,10 @@ class MainActivity : Activity() {
         col.addView(section("Horas"))
         val h = card()
         h.addView(row("☀", "Tiempo de la mañana", if (Daily.enabled(this, Daily.WX)) "Activado" else "Actívalo en la pestaña Tiempo", timeChip(Prefs.wxAt(this))).apply {
-            setOnClickListener { pickTime(Prefs.wxAt(this@MainActivity)) { Prefs.setWxAt(this@MainActivity, it); Prefs.sp(this@MainActivity).edit().remove("wx_job_at").apply(); Morning.schedulePrefetch(this@MainActivity); show(9) } }
+            setOnClickListener { pickTime(Prefs.wxAt(this@MainActivity)) { Prefs.setWxAt(this@MainActivity, it); Prefs.sp(this@MainActivity).edit().remove("wx_job_at").apply(); Morning.schedulePrefetch(this@MainActivity); MediaListenerService.rescheduleDaily(); show(9) } }
         })
         h.addView(row("📚", "Día de estudio (Pausa)", if (Daily.enabled(this, Daily.STUDY)) (if (Prefs.pausaNextDay(this)) "Para el día siguiente" else "Para ese mismo día") else "Desactivado o sin Pausa", timeChip(Prefs.pausaAt(this))).apply {
-            setOnClickListener { pickTime(Prefs.pausaAt(this@MainActivity)) { Prefs.setPausaAt(this@MainActivity, it); show(9) } }
+            setOnClickListener { pickTime(Prefs.pausaAt(this@MainActivity)) { Prefs.setPausaAt(this@MainActivity, it); MediaListenerService.rescheduleDaily(); show(9) } }
         })
         col.addView(h, cardLp())
 
@@ -1350,9 +1350,18 @@ class MainActivity : Activity() {
         })
         col.addView(t, cardLp())
         col.addView(text(
-            "Si al desbloquear tocan varias a la vez, no se pisan: sale la primera y, cuando se cierra, la siguiente.",
+            "Si al desbloquear tocan varias a la vez, no se pisan: sale la primera y, cuando se cierra, la siguiente. Si estás usando el móvil justo a esa hora, sale en ese momento. «No molestar», silencio, ahorro de batería y carga no las ocultan.",
             12.5f, dimCol, false,
         ).apply { setPadding(dpi(22), dpi(2), dpi(22), dpi(24)) })
+        val log = Morning.entries(this).takeLast(8)
+        if (log.isNotEmpty()) {
+            val fmt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale("es"))
+            col.addView(section("Registro"))
+            val r = card()
+            r.addView(text(log.reversed().joinToString("\n") { "${fmt.format(java.util.Date(it.first))}  ${it.second}" },
+                11.5f, 0xFF77778A.toInt(), false).apply { setPadding(dpi(18), dpi(14), dpi(18), dpi(14)); setLineSpacing(0f, 1.2f) })
+            col.addView(r, cardLp())
+        }
         return scroll(col)
     }
 

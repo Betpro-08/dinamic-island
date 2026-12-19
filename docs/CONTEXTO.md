@@ -268,3 +268,11 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
   - En la isla: `onNotificationPosted` e `IslandController.postNotification` las descartan (salen el resumen del tiempo y el día de estudio).
   - En Android: se enciende una regla automática de «No molestar» propia («Música sonando», ZenPolicy: solo alarmas y multimedia, sin avisos emergentes). Se apaga 4 s después de parar la música.
 - Ajuste «Silencio con música» en Notificaciones (`quiet_music`, por defecto sí). El id de la regla se guarda en `quiet_rule_id`.
+
+## 2.10 — Arreglo de las diarias
+
+- La del día de estudio solo se marca como hecha cuando de verdad se abre en la isla (`IslandController.pendingDailyStudy` + `onShown`). Antes se marcaba al ponerla en cola aunque luego no se viera.
+- Si no se puede mostrar, se apunta el motivo en el registro y se reintenta cada 30 s (como el tiempo) y en el siguiente desbloqueo.
+- Las diarias no las ocultan los modos «tranquilos» (`DAILY_IGNORES`: no molestar, hora de dormir, silencio, ahorro, avión, carga).
+- `scheduleNextDaily()`: si estás usando el móvil justo a la hora, sale en ese momento.
+- Registro visible en Diarias.

@@ -150,4 +150,15 @@ class ScreenshotTest {
         val dm = a.resources.displayMetrics
         save(a.window.decorView, dm.widthPixels, dm.heightPixels, "app_notif.png", 0xFF0B0B10.toInt())
     }
+
+    @Test fun dailySettings() {
+        val app = RuntimeEnvironment.getApplication()
+        Prefs.sp(app).edit().remove("wx_log").apply()
+        Morning.log(app, "📚 Día de estudio (desbloqueo)")
+        Morning.log(app, "📚 Día de estudio mostrado en la isla")
+        val i = android.content.Intent(app, MainActivity::class.java).putExtra("tab", 9)
+        val a = Robolectric.buildActivity(MainActivity::class.java, i).setup().get()
+        val dm = a.resources.displayMetrics
+        save(a.window.decorView, dm.widthPixels, dm.heightPixels * 13 / 10, "app_daily.png", 0xFF0B0B10.toInt())
+    }
 }

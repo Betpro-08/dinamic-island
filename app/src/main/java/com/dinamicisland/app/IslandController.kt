@@ -246,7 +246,7 @@ class IslandController(base: Context) : IslandActions {
         if (!Prefs.enabled(ctx)) return "Isla desactivada"
         if (!Settings.canDrawOverlays(ctx)) return "Falta el permiso de mostrar sobre otras apps"
         if (preview) return null
-        return blockedReason(currentNotif != null)
+        return blockedReason(currentNotif != null, daily = isDaily(currentNotif))
     }
 
     /** Reglas comunes; con [forNotif] no hace falta música y Spotify abierto no la oculta. */
@@ -263,7 +263,10 @@ class IslandController(base: Context) : IslandActions {
     /** Sin música y pedida desde la notificación: la isla enseña la hora. */
     private fun wantsClock() = clockOn && !preview && musicReason() != null
 
-    private fun blockedReason(forNotif: Boolean): String? {
+    /** Las diarias (tiempo y día de estudio) las programas tú: no las ocultan los modos «tranquilos». */
+    private fun isDaily(n: IslandNotif?) = n != null && (n.wx != null || n.study != null)
+
+    private fun blockedReason(forNotif: Boolean, daily: Boolean = false): String? {
         val clock = wantsClock()
         if (!forNotif && !clock) musicReason()?.let { return it }
         if (!power.isInteractive) return "Pantalla apagada"
@@ -274,7 +277,7 @@ class IslandController(base: Context) : IslandActions {
         val active = detector.activeModes()
         // Un juego siempre va a pantalla completa: si el modo juego dice «Sí», manda sobre «Pantalla completa»
         val gameShows = Mode.GAME in active && Prefs.showInMode(ctx, Mode.GAME)
-        val blocking = active.firstOrNull { !Prefs.showInMode(ctx, it) && !(gameShows && it == Mode.FULLSCREEN) }
+        val blocking = active.firstOrNull { !Prefs.showInMode(ctx, it) && !(gameShows && it == Mode.FULLSCREEN) && !(daily && it in DAILY_IGNORES) }
         if (blocking != null) return "Modo activo: ${blocking.title}"
         return null
     }
@@ -520,7 +523,7 @@ class IslandController(base: Context) : IslandActions {
         if (lastReject != null) return false
         detector.updateForeground()
         if (detector.foregroundPkg == n.pkg) { lastReject = "Ya estás en esa app"; return false }
-        blockedReason(true)?.let { lastReject = it; return false }   // app excluida o modo que la oculta
+        blockedReason(true, daily = isDaily(n))?.let { lastReject = it; return false }   // app excluida o modo que la oculta
         notifQueue.removeAll { it.key == n.key }
         if (currentNotif?.key == n.key) {                     // actualización de la que se está viendo
             currentNotif = n
@@ -548,8 +551,10 @@ class IslandController(base: Context) : IslandActions {
             evaluate()
             if (!shown) { lastReject = hiddenReason() ?: "No se pudo abrir la ventana"; currentNotif = null; notifQueue.clear(); evaluate(); return }
             restartNotifTimer(durFor(n, false) + 1500)       // por si acaso; se reinicia al terminar de abrirse
+            onShown(n)
             return
         }
+        onShown(n)
         val musicOn = blockedReason(false) == null
         if (v.isExpanded) { resumeExpanded = true; v.notifyCollapsedForNotif() }
         if (Prefs.notifBall(ctx)) {
@@ -563,6 +568,17 @@ class IslandController(base: Context) : IslandActions {
             v.setScheme(notifScheme)
             v.showNotif(n, animate = true)
             restartNotifTimer(durFor(n, false))
+        }
+    }
+
+    /** Diaria de estudio pendiente: solo se da por hecha cuando de verdad se abre en pantalla. */
+    var pendingDailyStudy = false
+
+    private fun onShown(n: IslandNotif) {
+        if (n.study != null && pendingDailyStudy) {
+            pendingDailyStudy = false
+            Daily.markDone(ctx, Daily.STUDY)
+            Morning.log(ctx, "📚 Día de estudio mostrado en la isla")
         }
     }
 
@@ -750,6 +766,8 @@ class IslandController(base: Context) : IslandActions {
     }
 
     companion object {
+        /** Modos que no ocultan las diarias (sí las ocultan juego, coche, pantalla completa y apps excluidas). */
+        val DAILY_IGNORES = setOf(Mode.DND, Mode.BEDTIME, Mode.SILENT, Mode.SAVER, Mode.AIRPLANE, Mode.CHARGING)
         const val SPOTIFY = "com.spotify.music"
         const val PAUSE_HIDE_MS = 700L
         const val AUTO_COLLAPSE_MS = 10_000L

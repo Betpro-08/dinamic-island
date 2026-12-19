@@ -53,4 +53,27 @@ class QuietTest {
         Prefs.setQuietMusic(app, true)
         c.destroy()
     }
+
+    /** 2.10: la diaria de estudio sale aunque «No molestar» oculte la isla, y solo se da por hecha al verse. */
+    @Test fun dailyStudyIgnoresQuietModes() {
+        val app = RuntimeEnvironment.getApplication()
+        ShadowSettings.setCanDrawOverlays(true)
+        Mode.entries.forEach { Prefs.setShowInMode(app, it, true) }
+        Prefs.setShowInMode(app, Mode.DND, false)
+        Prefs.sp(app).edit().remove("pausa_last_day").apply()
+        val nm = app.getSystemService(NotificationManager::class.java)
+        nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+        val c = IslandController(app)
+        // una notificación normal la oculta «No molestar»...
+        assertFalse(c.postNotification(IslandNotif("n1", "com.whatsapp", "WhatsApp", "Ana", "Hola", null, null)))
+        assertEquals("Modo activo: No molestar", c.lastReject)
+        // ...pero la del día de estudio sale, y entonces se marca como hecha
+        assertFalse(Daily.doneToday(app, Daily.STUDY))
+        c.pendingDailyStudy = true
+        assertTrue(c.postNotification(Pausa.studyNotif(app)))
+        assertTrue(Daily.doneToday(app, Daily.STUDY))
+        ShadowLooper.idleMainLooper(10, java.util.concurrent.TimeUnit.SECONDS)
+        nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+        c.destroy()
+    }
 }

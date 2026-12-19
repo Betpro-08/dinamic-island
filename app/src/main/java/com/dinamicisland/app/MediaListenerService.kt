@@ -33,7 +33,7 @@ class MediaListenerService : NotificationListenerService() {
             addAction(android.content.Intent.ACTION_USER_PRESENT); addAction(android.content.Intent.ACTION_SCREEN_ON)
         }, RECEIVER_NOT_EXPORTED)
         main.postDelayed({ maybeDaily("servicio iniciado") }, 1500)
-        Prefs.pausaSnooze(this).takeIf { it > 0 }?.let { scheduleDailyCheck(it) }
+        scheduleNextDaily()
         getSystemService(android.media.AudioManager::class.java).registerAudioPlaybackCallback(playback, main)
         Quiet.sync(this)
         Morning.schedulePrefetch(this)
@@ -192,7 +192,7 @@ class MediaListenerService : NotificationListenerService() {
     private var wxBusy = false
     private var wxRetries = 0
     private val wxRetry = Runnable { maybeDaily("reintento") }
-    private val dailyCheck = Runnable { maybeDaily("recordatorio") }
+    private val dailyCheck = Runnable { maybeDaily("a su hora") }
 
     /**
      * Notificaciones diarias: cada una sale la primera vez que desbloqueas el móvil a partir de su hora
@@ -204,7 +204,8 @@ class MediaListenerService : NotificationListenerService() {
         if (!getSystemService(android.os.PowerManager::class.java).isInteractive) return
         if (getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return
         val due = Daily.due(this)
-        if (due.isEmpty()) return
+        if (due.isEmpty()) { scheduleNextDaily(); return }
+        if (Daily.STUDY in due) Morning.log(this, "📚 Día de estudio ($why)")
         wxBusy = true
         main.removeCallbacks(wxRetry)
         if (Daily.WX in due) Morning.log(this, "Resumen de la mañana ($why)")
@@ -214,7 +215,7 @@ class MediaListenerService : NotificationListenerService() {
 
     /** Muestra [list] en orden: cada una se pone en la cola de la isla cuando la anterior ya está puesta. */
     private fun runDaily(list: List<String>, i: Int, force: Boolean) {
-        if (i >= list.size) { wxBusy = false; return }
+        if (i >= list.size) { wxBusy = false; if (!force) scheduleNextDaily(); return }
         when (list[i]) {
             Daily.WX -> showWeather(this) { ok, reason ->
                 if (ok) {
@@ -229,8 +230,15 @@ class MediaListenerService : NotificationListenerService() {
                 runDaily(list, i + 1, force)
             }
             else -> {
+                controller?.pendingDailyStudy = !force
                 val ok = post(Pausa.studyNotif(this))
-                if (ok && !force) Daily.markDone(this, Daily.STUDY)
+                if (!ok) {
+                    controller?.pendingDailyStudy = false
+                    val why = controller?.lastReject ?: "El servicio de la isla no está activo"
+                    Morning.log(this, "📚 Día de estudio: no se pudo mostrar ($why)")
+                    // como el tiempo: se reintenta mientras sigas con el móvil, y en el próximo desbloqueo
+                    if (!force && wxRetries++ < 10) main.postDelayed(wxRetry, 30_000)
+                }
                 runDaily(list, i + 1, force)
             }
         }
@@ -240,6 +248,19 @@ class MediaListenerService : NotificationListenerService() {
     fun scheduleDailyCheck(at: Long) {
         main.removeCallbacks(dailyCheck)
         main.postDelayed(dailyCheck, (at - System.currentTimeMillis()).coerceAtLeast(1000L) + 500L)
+    }
+
+    /**
+     * Si estás usando el móvil justo a la hora de una diaria, sale sin tener que bloquear y desbloquear.
+     * (Si la pantalla está apagada no pasa nada: sale al desbloquear.)
+     */
+    fun scheduleNextDaily() {
+        val now = System.currentTimeMillis()
+        val next = Daily.ALL.filter { Daily.enabled(this, it) }.mapNotNull { id ->
+            val snooze = if (id == Daily.STUDY) Prefs.pausaSnooze(this) else 0L
+            if (snooze > now) snooze else Daily.nextAt(Daily.at(this, id), now)
+        }.minOrNull() ?: return
+        scheduleDailyCheck(next)
     }
 
     /** Pone una notificación propia en la isla. */
@@ -328,6 +349,9 @@ class MediaListenerService : NotificationListenerService() {
             s.runDaily(list, 0, force = true)
             return true
         }
+
+        /** Tras cambiar una hora en los ajustes. */
+        fun rescheduleDaily() { instance?.scheduleNextDaily() }
 
         fun testStudy(): Boolean = instance?.post(Pausa.studyNotif(instance!!)) ?: false
 
