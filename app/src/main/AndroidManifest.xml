@@ -86,6 +86,9 @@
 
         <!-- avisos de Pausa (Loomy); solo puede mandarlos quien tenga POST_ISLAND -->
         <receiver
+            android:name=".DailyAlarmReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".PausaReceiver"
             android:exported="true"
             android:permission="com.dinamicisland.app.permission.POST_ISLAND">

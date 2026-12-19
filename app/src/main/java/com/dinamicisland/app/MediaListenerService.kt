@@ -188,6 +188,7 @@ class MediaListenerService : NotificationListenerService() {
             if (i.action == android.content.Intent.ACTION_SCREEN_ON &&
                 getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return
             wxRetries = 0
+            Prefs.sp(c).edit().putLong("last_unlock_at", System.currentTimeMillis()).apply()
             Persistent.update(c)          // por si la quitaste deslizando
             maybeDaily(if (i.action == android.content.Intent.ACTION_USER_PRESENT) "desbloqueo" else "pantalla encendida")
         }
@@ -205,8 +206,12 @@ class MediaListenerService : NotificationListenerService() {
      */
     internal fun maybeDaily(why: String) {
         if (wxBusy) return
-        if (!getSystemService(android.os.PowerManager::class.java).isInteractive) return
-        if (getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked) return
+        val locked = !getSystemService(android.os.PowerManager::class.java).isInteractive ||
+            getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+        if (locked) {
+            if (why == "a su hora" && Daily.due(this).isNotEmpty()) Morning.log(this, "Es la hora, pero el móvil está bloqueado: sale al desbloquear")
+            return
+        }
         val due = Daily.due(this)
         if (due.isEmpty()) {
             if (why == "a su hora" || why == "hora cambiada") Daily.order(this).filter { Daily.enabled(this, it) }.forEach {
@@ -273,6 +278,13 @@ class MediaListenerService : NotificationListenerService() {
             if (snooze > now) snooze else Daily.nextAt(Daily.at(this, id), now)
         }.minOrNull() ?: return
         scheduleDailyCheck(next)
+        Prefs.sp(this).edit().putLong("daily_next_at", next).apply()
+        // también con una alarma del sistema: el temporizador interno se para si el móvil entra en reposo
+        runCatching {
+            val pi = android.app.PendingIntent.getBroadcast(this, 7, android.content.Intent(this, DailyAlarmReceiver::class.java),
+                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+            getSystemService(android.app.AlarmManager::class.java).setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, next + 1000, pi)
+        }
     }
 
     /** Pone una notificación propia en la isla. */
@@ -361,6 +373,9 @@ class MediaListenerService : NotificationListenerService() {
             s.runDaily(list, 0, force = true)
             return true
         }
+
+        /** Comprobar ahora si toca alguna diaria (alarma, al abrir la app...). */
+        fun checkDaily(why: String) { instance?.let { s -> s.main.post { s.maybeDaily(why) } } }
 
         /** Tras cambiar una hora en los ajustes. */
         fun rescheduleDaily() {

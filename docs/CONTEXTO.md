@@ -287,3 +287,9 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 ## 2.12
 
 - Al arrancar el servicio justo después de actualizar la app (menos de 3 min), las diarias esperan 30 s: la pantalla del instalador tapa la isla y la del tiempo se «mostraba» sin verse.
+
+## 2.13
+
+- A su hora, además del temporizador interno, salta una alarma del sistema (`DailyAlarmReceiver`, `setAndAllowWhileIdle`): el temporizador se para con el móvil en reposo.
+- Al abrir la app también se comprueba si toca alguna diaria.
+- Diagnóstico en el Registro: último desbloqueo detectado (`last_unlock_at`) y próxima comprobación (`daily_next_at`). Si a su hora el móvil está bloqueado, se apunta.

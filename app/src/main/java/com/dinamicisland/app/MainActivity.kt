@@ -98,6 +98,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         MediaListenerService.restoreIsland()      // si la quitaste deslizando, vuelve
+        MediaListenerService.checkDaily("al abrir la app")
         show(tab); ui.post(refresher)
     }
     override fun onPause() {
@@ -1358,6 +1359,12 @@ class MainActivity : Activity() {
             val fmt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale("es"))
             col.addView(section("Registro"))
             val r = card()
+            val sp = Prefs.sp(this)
+            val hm = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale("es"))
+            val unlock = sp.getLong("last_unlock_at", 0L).takeIf { it > 0 }?.let { hm.format(java.util.Date(it)) } ?: "ninguno todavía"
+            val next = sp.getLong("daily_next_at", 0L).takeIf { it > System.currentTimeMillis() }?.let { hm.format(java.util.Date(it)) } ?: "—"
+            r.addView(text("Último desbloqueo detectado: $unlock\nPróxima comprobación: $next", 11.5f, 0xFFAAAABB.toInt(), false)
+                .apply { setPadding(dpi(18), dpi(14), dpi(18), 0); setLineSpacing(0f, 1.2f) })
             r.addView(text(log.reversed().joinToString("\n") { "${fmt.format(java.util.Date(it.first))}  ${it.second}" },
                 11.5f, 0xFF77778A.toInt(), false).apply { setPadding(dpi(18), dpi(14), dpi(18), dpi(14)); setLineSpacing(0f, 1.2f) })
             col.addView(r, cardLp())

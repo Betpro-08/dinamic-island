@@ -83,3 +83,10 @@ object Daily {
         return cal.timeInMillis
     }
 }
+
+/** Alarma a la hora de una diaria: si estás usando el móvil, sale en ese momento (aunque el sistema esté en reposo). */
+class DailyAlarmReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(c: Context, i: android.content.Intent) {
+        MediaListenerService.checkDaily("a su hora")
+    }
+}
