@@ -32,7 +32,11 @@ class MediaListenerService : NotificationListenerService() {
         registerReceiver(unlockReceiver, android.content.IntentFilter().apply {
             addAction(android.content.Intent.ACTION_USER_PRESENT); addAction(android.content.Intent.ACTION_SCREEN_ON)
         }, RECEIVER_NOT_EXPORTED)
-        main.postDelayed({ maybeDaily("servicio iniciado") }, 1500)
+        // justo después de actualizar la app suele seguir delante la pantalla del instalador, que tapa la isla:
+        // en ese caso se espera un poco (o al próximo desbloqueo)
+        val updatedAgo = System.currentTimeMillis() - runCatching { packageManager.getPackageInfo(packageName, 0).lastUpdateTime }.getOrDefault(0L)
+        main.postDelayed({ maybeDaily(if (updatedAgo < 3 * 60_000L) "tras actualizar" else "servicio iniciado") },
+            if (updatedAgo < 3 * 60_000L) 30_000L else 1500L)
         scheduleNextDaily()
         getSystemService(android.media.AudioManager::class.java).registerAudioPlaybackCallback(playback, main)
         Quiet.sync(this)

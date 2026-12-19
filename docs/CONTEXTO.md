@@ -283,3 +283,7 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 - El tiempo también se marca como hecho solo cuando se abre en pantalla (`pendingDailyWx`).
 - No se muestran con el instalador o la pantalla de permisos delante (tapan la isla): se reintenta.
 - A su hora (o al cambiarla) se apunta en el registro por qué no sale, si no sale.
+
+## 2.12
+
+- Al arrancar el servicio justo después de actualizar la app (menos de 3 min), las diarias esperan 30 s: la pantalla del instalador tapa la isla y la del tiempo se «mostraba» sin verse.
