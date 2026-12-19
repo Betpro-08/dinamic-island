@@ -99,6 +99,7 @@ class MainActivity : Activity() {
         super.onResume()
         MediaListenerService.restoreIsland()      // si la quitaste deslizando, vuelve
         MediaListenerService.checkDaily("al abrir la app")
+        KeepAliveService.sync(this)
         show(tab); ui.post(refresher)
     }
     override fun onPause() {
@@ -830,7 +831,7 @@ class MainActivity : Activity() {
         col.addView(section("En la isla"))
         val s = card()
         s.addView(row("🌅", "Resumen por la mañana", "La primera vez que desbloquees el móvil a partir de las ${Daily.fmt(Prefs.wxAt(this))} · cámbiala en Notificaciones diarias",
-            switch(Prefs.wxIsland(this)) { Prefs.setWxIsland(this, it); Morning.schedulePrefetch(this) }))
+            switch(Prefs.wxIsland(this)) { Prefs.setWxIsland(this, it); Morning.schedulePrefetch(this); Persistent.update(this) }))
         val pm = getSystemService(android.os.PowerManager::class.java)
         if (!pm.isIgnoringBatteryOptimizations(packageName)) {
             s.addView(row("🔋", "Permitir en segundo plano", "Sin esto, el ahorro de batería puede dormir la app por la noche y el resumen no sale al desbloquear",
@@ -1289,7 +1290,7 @@ class MainActivity : Activity() {
         col.addView(section("Día de estudio"))
         val d = card()
         d.addView(row("📚", "Preguntar mis horarios de estudio", "La isla te pregunta cada día cuándo vas a estudiar. Cada intervalo se añade a Pausa como concentración estricta con tus apps que distraen",
-            switch(Prefs.pausaDaily(this)) { Prefs.setPausaDaily(this, it) }))
+            switch(Prefs.pausaDaily(this)) { Prefs.setPausaDaily(this, it); Persistent.update(this) }))
         d.addView(row("🕘", "A partir de las", "La primera vez que desbloquees el móvil desde esta hora", timeChip(Prefs.pausaAt(this))).apply {
             setOnClickListener { pickTime(Prefs.pausaAt(this@MainActivity)) { Prefs.setPausaAt(this@MainActivity, it); show(8) } }
         })
@@ -1343,6 +1344,8 @@ class MainActivity : Activity() {
         col.addView(o, cardLp())
 
         val t = card()
+        t.addView(row("🔋", "Mantener activa", "Hace falta para que salgan al desbloquear: si no, el móvil duerme la app. Deja una notificación fija (puedes ocultarla deslizándola)",
+            switch(Prefs.keepAlive(this)) { Prefs.setKeepAlive(this, it); Persistent.update(this); KeepAliveService.sync(this) }))
         t.addView(row("✨", "Probar notificaciones diarias", "Salen ahora, una detrás de otra, en este orden", chev()).apply {
             setOnClickListener {
                 val shown = Settings.canDrawOverlays(this@MainActivity) && MediaListenerService.testDaily()

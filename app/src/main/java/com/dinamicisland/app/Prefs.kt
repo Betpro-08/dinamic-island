@@ -102,6 +102,10 @@ object Prefs {
     fun notifOnlyIsland(c: Context) = sp(c).getBoolean("notif_only_island", false)
     fun setNotifOnlyIsland(c: Context, v: Boolean) = sp(c).edit().putBoolean("notif_only_island", v).apply()
 
+    /** Mantener la app activa para que se entere de los desbloqueos (diarias). */
+    fun keepAlive(c: Context) = sp(c).getBoolean("keep_alive", true)
+    fun setKeepAlive(c: Context, v: Boolean) = sp(c).edit().putBoolean("keep_alive", v).apply()
+
     /** «No molestar» con música: ninguna notificación, ni en la isla ni en Android (ver [Quiet]). */
     fun quietMusic(c: Context) = sp(c).getBoolean("quiet_music", true)
     fun setQuietMusic(c: Context, v: Boolean) = sp(c).edit().putBoolean("quiet_music", v).apply()

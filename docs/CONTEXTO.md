@@ -297,3 +297,9 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 ## 2.14
 
 - Al desbloquear, Android aún puede decir que el móvil está bloqueado durante la animación: antes la diaria se descartaba en silencio. Ahora se espera (0,7 s y reintentos cada 0,6 s, hasta ~5 s) a que diga que está desbloqueado.
+
+## 2.15 — Mantener activa
+
+- En el Motorola la app se congela en segundo plano y el aviso de desbloqueo (`USER_PRESENT`) no le llega hasta que se abre: las diarias solo salían al abrir la app.
+- `KeepAlive.kt`: servicio en primer plano (`specialUse`) mientras haya alguna diaria activada y el ajuste «Mantener activa» (`keep_alive`, por defecto sí) esté encendido. Usa la notificación fija (`Persistent.build`, mismo id 4242).
+- `BootReceiver` lo vuelve a arrancar al reiniciar el móvil o al actualizar la app.
