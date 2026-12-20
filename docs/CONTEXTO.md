@@ -314,3 +314,9 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 ## 2.17
 
 - La tarjeta del día de estudio se cierra sola (cierre especial) si no la tocas en 5 s desde que se ve entera. Cada toque vuelve a contar los 5 s (`Study.touched()`, desde `IslandView.onInterceptTouchEvent`); con el reloj abierto no se cierra.
+
+## 2.18 — El modo «Música sonando» se quita cuando dejan de cumplirse las condiciones
+
+- El estado de la regla se guarda (`quiet_active`): antes estaba solo en memoria y, si la app se reiniciaba con la regla puesta, se quedaba puesta para siempre.
+- Con la regla puesta no se ve si sigue tu «No molestar»: al revisar se quita un instante y se mira; si ya no lo tienes, se queda quitada.
+- Se revisa en cada cambio de reproducción, al cambiar el filtro de «No molestar» y cada 15 s mientras está puesta (con la pantalla encendida).

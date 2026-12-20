@@ -39,7 +39,7 @@ class MediaListenerService : NotificationListenerService() {
             if (updatedAgo < 3 * 60_000L) 30_000L else 1500L)
         scheduleNextDaily()
         getSystemService(android.media.AudioManager::class.java).registerAudioPlaybackCallback(playback, main)
-        Quiet.sync(this)
+        quietCheck()
         Morning.schedulePrefetch(this)
         Persistent.update(this)
         val m = getSystemService(MediaSessionManager::class.java)
@@ -65,7 +65,7 @@ class MediaListenerService : NotificationListenerService() {
 
     private fun cleanup() {
         runCatching { getSystemService(android.media.AudioManager::class.java).unregisterAudioPlaybackCallback(playback) }
-        main.removeCallbacks(quietOff)
+        main.removeCallbacks(quietOff); main.removeCallbacks(quietTick)
         Quiet.setActive(this, false)
         runCatching { unregisterReceiver(unlockReceiver) }
         main.removeCallbacks(wxRetry); main.removeCallbacks(dailyCheck); main.removeCallbacks(afterUnlock); main.removeCallbacks(unlockPoll); unlockPolling = false; wxBusy = false
@@ -83,9 +83,19 @@ class MediaListenerService : NotificationListenerService() {
         override fun onPlaybackConfigChanged(configs: MutableList<android.media.AudioPlaybackConfiguration>?) = quietCheck()
     }
 
+    /** Mientras está puesta, se revisa cada poco por si has quitado tu «No molestar» (Android no siempre avisa). */
+    private val quietTick: Runnable = object : Runnable {
+        override fun run() {
+            if (!Quiet.isActive(this@MediaListenerService)) return
+            if (getSystemService(android.os.PowerManager::class.java).isInteractive) quietCheck()
+            main.postDelayed(this, 15_000)
+        }
+    }
+
     private fun quietCheck() {
         main.removeCallbacks(quietOff)
         if (Quiet.musicOn(this)) Quiet.sync(this, true) else main.postDelayed(quietOff, QUIET_OFF_DELAY)
+        if (Quiet.isActive(this)) { main.removeCallbacks(quietTick); main.postDelayed(quietTick, 15_000) }
     }
 
     override fun onInterruptionFilterChanged(interruptionFilter: Int) {

@@ -21,7 +21,6 @@ import android.service.notification.ZenPolicy
  */
 object Quiet {
     private val RULE_URI: Uri = Uri.parse("condition://com.dinamicisland.app/quiet_music")
-    @Volatile private var active = false
 
     private fun nm(c: Context) = c.getSystemService(NotificationManager::class.java)
 
@@ -35,21 +34,32 @@ object Quiet {
     /** ¿Hay que callar las notificaciones ahora mismo? */
     fun now(c: Context): Boolean = Prefs.quietMusic(c) && musicOn(c) && dndOn(c)
 
-    /** Enciende o apaga la regla según la música y «No molestar». */
+    /** ¿Está puesta nuestra regla? Se guarda para que no se quede puesta si la app se reinicia. */
+    fun isActive(c: Context) = Prefs.sp(c).getBoolean("quiet_active", false)
+
+    /**
+     * Enciende o apaga la regla según las condiciones: ajuste encendido, música sonando y TU «No molestar» puesto.
+     * En cuanto una deja de cumplirse, se quita.
+     */
     fun sync(c: Context, music: Boolean = musicOn(c)) {
-        // con la regla ya encendida, «No molestar» lo pone ella: se mantiene mientras haya música
-        val want = Prefs.quietMusic(c) && music && (active || dndOn(c))
-        if (want != active) setActive(c, want)
+        val on = isActive(c)
+        if (!(Prefs.quietMusic(c) && music)) { if (on) setActive(c, false); return }
+        if (on) {
+            // con la nuestra puesta no se ve si sigue el tuyo: se quita un instante y se mira
+            setActive(c, false)
+            if (dndOn(c)) setActive(c, true)
+        } else if (dndOn(c)) setActive(c, true)
     }
 
     fun setActive(c: Context, on: Boolean) {
         val nm = nm(c)
-        if (!runCatching { nm.isNotificationPolicyAccessGranted }.getOrDefault(false)) { active = false; return }
-        val id = ruleId(c) ?: run { active = false; return }
+        fun save(v: Boolean) = Prefs.sp(c).edit().putBoolean("quiet_active", v).commit()
+        if (!runCatching { nm.isNotificationPolicyAccessGranted }.getOrDefault(false)) { save(false); return }
+        val id = ruleId(c) ?: run { save(false); return }
         runCatching {
             nm.setAutomaticZenRuleState(id, Condition(RULE_URI, "Música sonando", if (on) Condition.STATE_TRUE else Condition.STATE_FALSE))
-            active = on
-        }.onFailure { active = false }
+            save(on)
+        }
     }
 
     private fun ruleId(c: Context): String? = runCatching {

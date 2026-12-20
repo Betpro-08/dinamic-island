@@ -91,4 +91,24 @@ class QuietTest {
         assertTrue(Daily.doneToday(app, Daily.STUDY))
         Prefs.sp(app).edit().remove("pausa_done_slot").apply()
     }
+
+    /** 2.18: la regla se quita en cuanto deja de cumplirse una condición (también tras reiniciarse la app). */
+    @Test fun ruleTurnsOffWhenConditionsEnd() {
+        val app = RuntimeEnvironment.getApplication()
+        val am = shadowOf(app.getSystemService(AudioManager::class.java))
+        Prefs.setQuietMusic(app, true)
+        // se había quedado puesta (p. ej. la app se cerró con música): sin música se quita
+        Prefs.sp(app).edit().putBoolean("quiet_active", true).apply()
+        am.setIsMusicActive(false)
+        Quiet.sync(app)
+        assertFalse(Quiet.isActive(app))
+        // ajuste apagado: tampoco
+        Prefs.sp(app).edit().putBoolean("quiet_active", true).apply()
+        am.setIsMusicActive(true)
+        Prefs.setQuietMusic(app, false)
+        Quiet.sync(app)
+        assertFalse(Quiet.isActive(app))
+        Prefs.setQuietMusic(app, true)
+        am.setIsMusicActive(false)
+    }
 }
