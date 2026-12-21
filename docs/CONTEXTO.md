@@ -320,3 +320,9 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 - El estado de la regla se guarda (`quiet_active`): antes estaba solo en memoria y, si la app se reiniciaba con la regla puesta, se quedaba puesta para siempre.
 - Con la regla puesta no se ve si sigue tu «No molestar»: al revisar se quita un instante y se mira; si ya no lo tienes, se queda quitada.
 - Se revisa en cada cambio de reproducción, al cambiar el filtro de «No molestar» y cada 15 s mientras está puesta (con la pantalla encendida).
+
+## 2.19 — Cambio de canción más fluido
+
+- Si la nueva canción llega sin portada (Spotify manda la portada después), se mantiene la anterior hasta 2,5 s y la portada pasa directamente de una a otra, sin el fogonazo del degradado.
+- Entre dos canciones Spotify pausa un instante: durante 2,5 s tras cambiar de canción no se oculta la isla por «En pausa» (`SKIP_GRACE_MS`).
+- Desplegada: título y artista cambian con un fundido (sale hacia arriba, entra desde abajo) y la barra vuelve al inicio deslizándose (420 ms).

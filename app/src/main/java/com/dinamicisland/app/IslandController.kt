@@ -51,6 +51,11 @@ class IslandController(base: Context) : IslandActions {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, List<LrcLine>?>) = size > 40
     }
     private var pausedAt = 0L
+    /** Cuándo cambió la canción: entre dos canciones Spotify a veces pausa un instante y no hay que ocultar la isla. */
+    private var trackChangedAt = 0L
+    /** Portada de la canción anterior, que se mantiene un momento si la nueva aún no ha llegado. */
+    private val artTimeout = Runnable { if (artPending) { artPending = false; art = null; render() } }
+    private var artPending = false
     private val notifQueue = ArrayDeque<IslandNotif>()
     private var currentNotif: IslandNotif? = null
     private val endNotif = Runnable { finishNotif() }
@@ -136,18 +141,27 @@ class IslandController(base: Context) : IslandActions {
         val album = m.getString(MediaMetadata.METADATA_KEY_ALBUM)
         val dur = m.getLong(MediaMetadata.METADATA_KEY_DURATION)
         val key = "$title|$artist|${dur / 1000}"
-        art = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+        val newArt = m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: m.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: m.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        val sameSong = key.substringBeforeLast('|') == trackKey?.substringBeforeLast('|')
+        if (newArt != null) { artPending = false; main.removeCallbacks(artTimeout); art = newArt }
+        else if (!sameSong && art != null) {
+            // Spotify suele mandar la canción y luego su portada: se deja la anterior hasta que llegue
+            // (así la portada pasa directamente de una a otra, sin un fogonazo de color en medio)
+            artPending = true
+            main.removeCallbacks(artTimeout); main.postDelayed(artTimeout, 2500)
+        }
         updateColors()
-        if (art == null) {
+        if (newArt == null) {
             val uri = m.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI) ?: m.getString(MediaMetadata.METADATA_KEY_ART_URI)
             if (uri != null && uri.startsWith("http")) io.execute {
                 val b = runCatching { URL(uri).openStream().use { BitmapFactory.decodeStream(it) } }.getOrNull()
-                main.post { if (trackKey == key && b != null) { art = b; updateColors(); render() } }
+                main.post { if (trackKey == key && b != null) { artPending = false; main.removeCallbacks(artTimeout); art = b; updateColors(); render() } }
             }
         }
         if (key != trackKey) {
+            if (trackKey != null && !sameSong) trackChangedAt = SystemClock.elapsedRealtime()
             trackKey = key
             lyrics = null
             if (Prefs.lyrics(ctx) && title.isNotBlank()) {
@@ -203,6 +217,7 @@ class IslandController(base: Context) : IslandActions {
         if (wasPlaying && !isPlaying()) {
             pausedAt = SystemClock.elapsedRealtime()
             main.postDelayed({ evaluate() }, PAUSE_HIDE_MS + 50)
+            main.postDelayed({ evaluate() }, SKIP_GRACE_MS + 50)
         }
         render()
         evaluate()
@@ -256,7 +271,10 @@ class IslandController(base: Context) : IslandActions {
         if (swipedAway) return "Quitada deslizando (vuelve al abrir la app)"
         // en pausa se oculta (salvo si está expandida, para poder darle a play otra vez)
         val musicExpanded = island?.isExpanded == true && island?.clockMode != true
-        if (!isPlaying() && SystemClock.elapsedRealtime() - pausedAt > PAUSE_HIDE_MS && !musicExpanded) return "En pausa"
+        val now = SystemClock.elapsedRealtime()
+        // justo al cambiar de canción se da más margen: Spotify pausa un instante entre una y otra
+        val wait = if (now - trackChangedAt < SKIP_GRACE_MS) SKIP_GRACE_MS else PAUSE_HIDE_MS
+        if (!isPlaying() && now - pausedAt > wait && !musicExpanded) return "En pausa"
         return null
     }
 
@@ -780,6 +798,7 @@ class IslandController(base: Context) : IslandActions {
         val DAILY_IGNORES = setOf(Mode.DND, Mode.BEDTIME, Mode.SILENT, Mode.SAVER, Mode.AIRPLANE, Mode.CHARGING)
         const val SPOTIFY = "com.spotify.music"
         const val PAUSE_HIDE_MS = 700L
+        const val SKIP_GRACE_MS = 2500L
         const val AUTO_COLLAPSE_MS = 10_000L
         const val DEMO_LEN = 24_000L
         const val NOTIF_MS = 6_000L

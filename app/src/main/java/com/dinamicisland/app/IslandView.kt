@@ -1023,9 +1023,16 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         cArt.setBitmap(s.art); eArt.setBitmap(s.art)
         cWave.setPlaying(s.playing); eWave.setPlaying(s.playing)
         bPlay.setImageResource(if (s.playing) R.drawable.ic_pause else R.drawable.ic_play)
-        if (eTitle.text.toString() != s.title) eTitle.text = s.title
         val artistLine = if (s.artist.isNotBlank()) "${s.artist} · Spotify" else "Spotify"
-        if (eArtist.text.toString() != artistLine) eArtist.text = artistLine
+        val songChanged = prevState != null && prevState.title != s.title
+        if (songChanged && isAttachedToWindow) {
+            // otra canción: el título y el artista se cambian con un fundido suave, y la barra vuelve al inicio deslizándose
+            swapText(eTitle, s.title, 0); swapText(eArtist, artistLine, 40)
+            barFrom = bar.fraction; barAnimAt = android.os.SystemClock.uptimeMillis()
+        } else {
+            if (eTitle.text.toString() != s.title) eTitle.text = s.title
+            if (eArtist.text.toString() != artistLine) eArtist.text = artistLine
+        }
         val durText = fmt(s.durMs)
         if (tDur.text.toString() != durText) tDur.text = durText
         val lyricsChanged = prevState?.lyrics !== s.lyrics || prevState?.title != s.title
@@ -1034,6 +1041,24 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         updateLyricsButton()
         animateLyrics(showLyrics(), animate = prevState != null)
         tick(s.posMs)
+    }
+
+    private var barFrom = 0f
+    private var barAnimAt = 0L
+
+    /** Cambio de texto con fundido: sale hacia arriba y entra desde abajo. */
+    private fun swapText(tv: TextView, t: String, delay: Long) {
+        if (tv.text.toString() == t) return
+        val d = context.dp(6f)
+        tv.animate().cancel()
+        tv.animate().alpha(0f).translationY(-d).setStartDelay(delay).setDuration(150)
+            .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 1f, 1f))
+            .withEndAction {
+                tv.text = t
+                tv.translationY = d
+                tv.animate().alpha(1f).translationY(0f).setStartDelay(0).setDuration(260)
+                    .setInterpolator(android.view.animation.PathInterpolator(0f, 0f, 0.2f, 1f)).start()
+            }.start()
     }
 
     /** Se llama en cada fotograma: avanza la letra y la barra de forma continua. */
@@ -1068,7 +1093,12 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
             }
         }
         if (!dragging) {
-            bar.fraction = if (s.durMs > 0) posMs.toFloat() / s.durMs else 0f
+            val target = if (s.durMs > 0) posMs.toFloat() / s.durMs else 0f
+            val k = (android.os.SystemClock.uptimeMillis() - barAnimAt) / 420f
+            bar.fraction = if (k < 1f) {
+                val e = 1f - (1f - k) * (1f - k) * (1f - k)      // sale rápido y frena suave
+                barFrom + (target - barFrom) * e
+            } else target
             val sec = posMs / 1000
             if (sec != lastSecond) { lastSecond = sec; tPos.text = fmt(posMs) }
         }
