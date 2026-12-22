@@ -71,6 +71,7 @@ class IslandController(base: Context) : IslandActions {
     private var island: IslandView? = null
     private var islandLp: WindowManager.LayoutParams? = null
     private var shown = false
+    private var shownAt = 0L
     /** La ventana está puesta (puede estar desapareciendo con su animación). */
     private var attached = false
     private var notifScheme = ArtColors.DEFAULT
@@ -90,7 +91,15 @@ class IslandController(base: Context) : IslandActions {
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
-            if (i.action == Intent.ACTION_SCREEN_OFF) clockOn = false     // se pide de nuevo cada vez
+            if (i.action == Intent.ACTION_SCREEN_OFF) {
+                clockOn = false     // se pide de nuevo cada vez
+                // con la pantalla apagada los temporizadores se paran: si no se olvidan, saldrían al encenderla
+                pendingUpdate = null
+                notifQueue.removeAll { !isDaily(it) }
+                if (currentNotif != null && !isDaily(currentNotif)) { main.removeCallbacks(endNotif); currentNotif = null; resumeExpanded = false }
+                removeNow()         // no se ve: sin animación, que se quedaría a medias
+                if (currentNotif == null && notifQueue.isNotEmpty()) notifQueue.clear()
+            }
             evaluate()
         }
     }
@@ -111,6 +120,9 @@ class IslandController(base: Context) : IslandActions {
 
     fun destroy() {
         setController(null)
+        main.removeCallbacksAndMessages(null)
+        currentNotif = null; notifQueue.clear(); clockOn = false
+        removeNow(); removeProbe()
         Prefs.sp(ctx).unregisterOnSharedPreferenceChangeListener(prefsListener)
         runCatching { ctx.unregisterReceiver(screenReceiver) }
         io.shutdownNow()
@@ -124,7 +136,7 @@ class IslandController(base: Context) : IslandActions {
         media = mc
         if (mc == null) {
             meta = null; state = null; trackKey = null; lyrics = null; art = null
-            if (!preview) { hide(); removeProbe() } else render()
+            if (preview) render() else evaluate()      // si hay una notificación puesta, sigue
             return
         }
         mc.registerCallback(cb, main)
@@ -300,9 +312,36 @@ class IslandController(base: Context) : IslandActions {
         return null
     }
 
+    /** Desde cuándo hay motivo para enseñar la música (0 = no lo hay). */
+    private var musicSince = 0L
+    private val settle = Runnable { evaluate() }
+
+    /**
+     * La isla de música espera a que la situación se asiente antes de abrirse: Spotify pasa un instante por
+     * «cargando», o la app de delante tarda en saberse, y la isla empezaba a abrirse para cerrarse enseguida.
+     */
+    private fun settled(): Boolean {
+        if (shown || preview || currentNotif != null || wantsClock()) return true
+        if (state?.state != PlaybackState.STATE_PLAYING) { musicSince = 0; return false }
+        val now = SystemClock.elapsedRealtime()
+        if (musicSince == 0L) musicSince = now
+        val left = MUSIC_SETTLE_MS - (now - musicSince)
+        main.removeCallbacks(settle)
+        if (left > 0) main.postDelayed(settle, left)
+        return left <= 0
+    }
+
     fun evaluate() {
-        if ((media != null || preview || currentNotif != null || clockOn) && Settings.canDrawOverlays(ctx)) ensureProbe()
-        if (hiddenReason() == null) show() else hide()
+        // siempre puesta: así se sabe si hay pantalla completa antes de abrir la isla, no después
+        if (Prefs.enabled(ctx) && Settings.canDrawOverlays(ctx)) ensureProbe()
+        val why = hiddenReason()
+        if (why == null) { if (settled()) show() } else {
+            musicSince = 0
+            val early = shown && power.isInteractive && SystemClock.elapsedRealtime() - shownAt < FALSE_START_MS
+            hide()
+            // después de cerrar: guardar el registro vuelve a llamar aquí (prefsListener)
+            if (early) Morning.log(ctx, "⚠ La isla se cerró nada más abrirse: $why")
+        }
         syncClockMode()
         // con música sonando, desplegada se queda hasta que toques fuera;
         // en pausa sí se recoge sola al rato (y entonces se oculta)
@@ -392,6 +431,7 @@ class IslandController(base: Context) : IslandActions {
             attached = true
         }
         shown = true
+        shownAt = SystemClock.elapsedRealtime()
         v.alpha = 1f
         render()
         // nace como una bolita en el centro y se abre
@@ -536,6 +576,7 @@ class IslandController(base: Context) : IslandActions {
             n.wx == null && n.study == null && Quiet.now(ctx) -> "No molestar con música"
             !Settings.canDrawOverlays(ctx) -> "Falta el permiso de mostrar sobre otras apps"
             !power.isInteractive -> "Pantalla apagada"
+            !isDaily(n) && !Incoming.unlocked(ctx) -> "Móvil bloqueado"
             else -> null
         }
         if (lastReject != null) return false
@@ -549,14 +590,30 @@ class IslandController(base: Context) : IslandActions {
         notifQueue.removeAll { it.key == n.key }
         if (currentNotif?.key == n.key) {                     // actualización de la que se está viendo
             currentNotif = n
-            island?.setNotifContent(n)
-            if (island?.notifShowing == true) island?.morph(Layer.NOTIF, viaBall = false)
+            pendingUpdate = n
+            main.removeCallbacks(applyUpdate)
+            applyUpdate.run()
             return true
         }
         notifQueue.addLast(n)
         while (notifQueue.size > 3) notifQueue.removeFirst()
         if (currentNotif == null) nextNotif()
         return currentNotif === n || notifQueue.contains(n)   // false si al final no se pudo abrir
+    }
+
+    /** Cambio de contenido de la notificación que se ve. Si aún se está abriendo, espera: no se corta la animación. */
+    private var pendingUpdate: IslandNotif? = null
+    private val applyUpdate: Runnable = object : Runnable {
+        override fun run() {
+            val n = pendingUpdate ?: return
+            val v = island
+            if (v == null || currentNotif !== n) { pendingUpdate = null; return }
+            if (v.busy) { main.postDelayed(this, 60); return }
+            pendingUpdate = null
+            v.setNotifContent(n)
+            if (v.notifShowing) v.morph(Layer.NOTIF, viaBall = false)
+            restartNotifTimer(durFor(n, blockedReason(false) == null))
+        }
     }
 
     private fun nextNotif() {
@@ -798,6 +855,8 @@ class IslandController(base: Context) : IslandActions {
         val DAILY_IGNORES = setOf(Mode.DND, Mode.BEDTIME, Mode.SILENT, Mode.SAVER, Mode.AIRPLANE, Mode.CHARGING)
         const val SPOTIFY = "com.spotify.music"
         const val PAUSE_HIDE_MS = 700L
+        const val MUSIC_SETTLE_MS = 500L
+        const val FALSE_START_MS = 1_200L
         const val SKIP_GRACE_MS = 2500L
         const val AUTO_COLLAPSE_MS = 10_000L
         const val DEMO_LEN = 24_000L

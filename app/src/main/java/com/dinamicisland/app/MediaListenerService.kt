@@ -26,6 +26,8 @@ class MediaListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        // las que ya estaban puestas no son nuevas
+        runCatching { activeNotifications?.forEach { s -> textsOf(s.notification).let { (t, x) -> incoming.isNew(s.key, s.notification, t, x) } } }
         val c = IslandController(this)
         controller = c
         instance = this
@@ -105,14 +107,13 @@ class MediaListenerService : NotificationListenerService() {
 
     // ------------------------------------------------------------ notificaciones de otras apps
 
-    private val lastContent = HashMap<String, String>()
+    private val incoming = Incoming()
     private val removedByUs = HashSet<String>()
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val c = controller ?: return
         val pkg = sbn.packageName
         if (pkg == packageName) return
-        if (Quiet.now(this)) return   // «No molestar» con música: nada en la isla
         val all = Prefs.notifAll(this)
         if (all) { if (pkg in Prefs.notifMuted(this)) return } else if (pkg !in Prefs.notifApps(this)) return
         val n = sbn.notification ?: return
@@ -128,18 +129,17 @@ class MediaListenerService : NotificationListenerService() {
             if (!r.matchesInterruptionFilter()) return
         }
         val ex = n.extras
-        val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-        val text = (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.trim().orEmpty()
+        val (title, text) = textsOf(n)
         if (title.isBlank() && text.isBlank()) return
-        // repetidas (misma notificación publicada otra vez sin cambios)
-        val content = "$title\n$text"
-        if (lastContent[sbn.key] == content) {
+        // repetidas (publicada otra vez sin nada nuevo) y tus propias respuestas
+        if (!incoming.isNew(sbn.key, n, title, text)) {
             // la misma otra vez: si la habíamos quitado nosotros, se vuelve a quitar sin repetirla en la isla
             if (sbn.key in removedByUs && Prefs.notifOnlyIsland(this) && sbn.isClearable) runCatching { cancelNotification(sbn.key) }
             return
         }
-        lastContent[sbn.key] = content
-        if (lastContent.size > 200) lastContent.clear()
+        // solo las que llegan con el móvil desbloqueado; las demás quedan apuntadas y no salen luego
+        if (!Incoming.unlocked(this)) { removedByUs.remove(sbn.key); return }
+        if (Quiet.now(this)) { removedByUs.remove(sbn.key); return }   // «No molestar» con música: nada en la isla
 
         val app = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString() }.getOrDefault(sbn.packageName)
         val icon = runCatching { n.getLargeIcon()?.loadDrawable(this)?.let { toBitmap(it) } }.getOrNull()
@@ -345,7 +345,13 @@ class MediaListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        if (sbn.key !in removedByUs) lastContent.remove(sbn.key)
+        if (sbn.key !in removedByUs) incoming.forget(sbn.key)
+    }
+
+    private fun textsOf(n: Notification): Pair<String, String> {
+        val ex = n.extras
+        return ex.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty() to
+            (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.trim().orEmpty()
     }
 
     /** Abre la app en una pestaña (al tocar la tarjeta del tiempo). */

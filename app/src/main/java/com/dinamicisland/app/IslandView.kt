@@ -220,6 +220,8 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
     val isExpanded get() = layer == Layer.EXPANDED
     /** Hay una transición en marcha (la píldora no se redimensiona por su cuenta). */
     private var morphing = false
+    /** Se está abriendo, cerrando o transformando. */
+    val busy get() = morphing
     private var gen = 0
 
     // deslizar a un lado para quitarla

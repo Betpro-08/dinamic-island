@@ -326,3 +326,15 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 - Si la nueva canción llega sin portada (Spotify manda la portada después), se mantiene la anterior hasta 2,5 s y la portada pasa directamente de una a otra, sin el fogonazo del degradado.
 - Entre dos canciones Spotify pausa un instante: durante 2,5 s tras cambiar de canción no se oculta la isla por «En pausa» (`SKIP_GRACE_MS`).
 - Desplegada: título y artista cambian con un fundido (sale hacia arriba, entra desde abajo) y la barra vuelve al inicio deslizándose (420 ms).
+
+## 2.20 — Solo lo que llega con el móvil desbloqueado, sin respuestas propias ni amagos
+
+- `Incoming.kt` decide si una notificación es nueva. Con `MessagingStyle` se guía por cada mensaje (hora y texto): si el último es tuyo (remitente vacío o tu propia persona) no sale, y uno ya visto tampoco aunque la app lo publique otra vez.
+- Las que llegan con el móvil bloqueado se apuntan pero no salen, ni al desbloquear. Las diarias (tiempo y estudio) siguen saliendo al desbloquear.
+- Amagos corregidos (los tres primeros, reproducidos en `FalseStartTest`):
+  - Al apagar la pantalla con una notificación puesta, volvía a salir al encenderla. Ahora se olvida.
+  - Al cerrarse la sesión de Spotify se cerraba también la notificación que se estaba abriendo.
+  - Spotify pasa un instante por «cargando»: la isla de música espera 0,5 s sonando de verdad (`MUSIC_SETTLE_MS`) antes de abrirse.
+  - La misma notificación publicada otra vez mientras se abre cortaba la animación: ahora el cambio espera a que termine (`applyUpdate`).
+  - La ventana que detecta la pantalla completa está siempre puesta: antes se creaba al abrir la isla y avisaba tarde.
+- Si la isla se cierra a menos de 1,2 s de abrirse, el motivo queda en Diarias > Registro («⚠ La isla se cerró nada más abrirse»).
