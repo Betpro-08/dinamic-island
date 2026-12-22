@@ -44,8 +44,11 @@ class GlassBar(ctx: Context, private val source: GlassSource, items: List<Pair<I
         items.forEachIndexed { i, (icon, label) ->
             val b = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER
-                isClickable = true; isFocusable = true; foreground = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(pal.alpha(pal.ink, 0x22)), null,
-                    android.graphics.drawable.GradientDrawable().apply { cornerRadius = ctx.dp(32f); setColor(Color.WHITE) }); contentDescription = label
+                isClickable = true; isFocusable = true
+                // sin onda de Android: ocupaba el alto entero de la barra y asomaba como un halo tras la marca
+                stateListAnimator = pressAnimator()
+                foreground = focusRing()
+                contentDescription = label
                 setOnClickListener { onSelect(i) }
                 addView(ImageView(ctx).apply { setImageResource(icon); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }, LinearLayout.LayoutParams(ctx.dpi(24), ctx.dpi(24)))
                 addView(TextView(ctx).apply { text = label; textSize = 12f; typeface = Type.medium(ctx); includeFontPadding = false; gravity = android.view.Gravity.CENTER; setPadding(0, ctx.dpi(4), 0, 0); maxLines = 1 })
@@ -55,6 +58,21 @@ class GlassBar(ctx: Context, private val source: GlassSource, items: List<Pair<I
         addView(row, LayoutParams(LayoutParams.MATCH_PARENT, ctx.dpi(64)).apply { setMargins(pad, 0, pad, 0) })
         source.onChanged = { if (!drawing) invalidate() }
         paintItems()
+    }
+
+    /** Al pulsar, el icono y su nombre se encogen un poco y vuelven. */
+    private fun pressAnimator() = android.animation.StateListAnimator().apply {
+        fun scale(to: Float, ms: Long) = android.animation.ObjectAnimator.ofPropertyValuesHolder(null as Any?,
+            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, to), android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, to),
+        ).apply { duration = ms; interpolator = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f) }
+        addState(intArrayOf(android.R.attr.state_pressed), scale(0.9f, 110))
+        addState(intArrayOf(), scale(1f, 240))
+    }
+
+    /** Con teclado, un borde del tamaño exacto de la marca. Con el dedo no aparece. */
+    private fun focusRing() = android.graphics.drawable.StateListDrawable().apply {
+        val ring = android.graphics.drawable.GradientDrawable().apply { cornerRadius = context.dp(26f); setStroke(context.dpi(2), pal.ink) }
+        addState(intArrayOf(android.R.attr.state_focused), android.graphics.drawable.InsetDrawable(ring, 0, context.dpi(6), 0, context.dpi(6)))
     }
 
     fun select(i: Int, animate: Boolean) {

@@ -139,6 +139,9 @@ object Weather {
         return f
     }
 
+    /** ¿La previsión guardada es de hace más de media hora? Entonces «Ahora» ya no es ahora. */
+    fun stale(c: Context, now: Long = System.currentTimeMillis()): Boolean = now - Prefs.sp(c).getLong("wx_cache_at", 0L) !in 0L..30 * 60_000L
+
     /** La última previsión guardada para ese lugar (sin red). */
     fun cached(c: Context, p: Place): Forecast? = runCatching {
         val o = JSONObject(Prefs.sp(c).getString("wx_cache", null) ?: return null)

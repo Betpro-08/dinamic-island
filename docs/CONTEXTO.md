@@ -10,7 +10,7 @@ Este documento es el traspaso de la conversación en la que se hizo la app. Expl
 
 - Repositorio: https://github.com/Betpro-08/dinamic-island (público, rama `main`).
 - Paquete (applicationId): `com.dinamicisland.app`.
-- Versión actual: **2.22** (versionCode **33**).
+- Versión actual: **2.23** (versionCode **34**).
 - El usuario habla español: toda la interfaz y los mensajes van en español.
 
 ### Lo que hace hoy
@@ -351,3 +351,8 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 - Letra Rubik (licencia OFL) e iconos propios `g_*.xml` en lugar de emojis. La isla flotante no ha cambiado.
 - La vista previa enseña la canción que suena, con su portada; sin música, una de ejemplo.
 - Apps excluidas y Modos están dentro de Isla > «Cuándo se muestra».
+
+## 2.23 — Barra sin halo al pulsar y previsión al día
+
+- La onda de Android de cada pestaña medía el alto entero de la barra (64 dp) y la marca 52 dp: asomaba como un halo. Ahora el icono se encoge al pulsar (`pressAnimator`) y con teclado hay un borde del tamaño de la marca (`focusRing`). Prueba: `BarPressTest`.
+- La pestaña Tiempo enseñaba la última previsión guardada aunque fuera de hace horas, con «Ahora» en una hora pasada. Si tiene más de 30 min (`Weather.stale`) se descarga otra al abrir la pestaña.

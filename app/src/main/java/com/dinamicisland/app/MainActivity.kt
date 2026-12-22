@@ -773,6 +773,7 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------ tiempo
 
     private var wxForecast: Forecast? = null
+    private var wxTriedAt = 0L
     private var wxLoading = false
     private var wxError: String? = null
     private var wxResults: List<Place>? = null
@@ -835,6 +836,8 @@ class MainActivity : Activity() {
         if (place != null) {
             val f = wxForecast ?: Weather.cached(this, place)?.also { wxForecast = it }
             if (f == null && !wxLoading && wxError == null) loadWeather(force = false)
+            // la guardada es vieja: se enseña mientras llega la nueva, sin repetir el intento a cada momento
+            else if (f != null && Weather.stale(this) && android.os.SystemClock.elapsedRealtime() - wxTriedAt > 60_000L) loadWeather(force = false, quiet = true)
             if (f != null) col.addView(forecastCard(f), cardLp())
             else col.addView(note(if (wxError != null && results == null) wxError!! else "Cargando la previsión…"))
             if (f != null && wxError != null) col.addView(note("Sin conexión. Esta es la última previsión guardada.").apply { setTextColor(yellow) })
@@ -987,18 +990,19 @@ class MainActivity : Activity() {
         return c
     }
 
-    private fun loadWeather(force: Boolean) {
+    private fun loadWeather(force: Boolean, quiet: Boolean = false) {
         val place = Prefs.wxPlace(this) ?: return
         if (wxLoading) return
-        wxLoading = true
+        wxLoading = true; wxTriedAt = android.os.SystemClock.elapsedRealtime()
         if (force) wxError = null
-        ui.post { if (tab == 7) show(7) }     // fuera de la construcción de la pestaña
+        if (!quiet) ui.post { if (tab == 7) show(7) }     // fuera de la construcción de la pestaña
         Thread {
             val r = runCatching { Weather.fetch(this, place) }
             ui.post {
                 wxLoading = false
                 r.onSuccess { wxForecast = it; wxError = null }.onFailure { wxError = "No se pudo cargar la previsión. Revisa la conexión y toca Actualizar." }
-                if (tab == 7) show(7)
+                // si estás escribiendo una ciudad no se redibuja la pantalla: perderías el texto
+                if (tab == 7 && !(quiet && currentFocus is EditText)) show(7)
             }
         }.start()
     }
