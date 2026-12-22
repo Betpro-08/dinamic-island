@@ -36,6 +36,8 @@ class IslandController(base: Context) : IslandActions {
     private val power = ctx.getSystemService(PowerManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
+    /** Aparte: el color no espera a que se busque la letra por internet. */
+    private val colorIo = Executors.newSingleThreadExecutor()
     val detector = ModeDetector(ctx)
 
     private var media: MediaController? = null
@@ -125,7 +127,7 @@ class IslandController(base: Context) : IslandActions {
         removeNow(); removeProbe()
         Prefs.sp(ctx).unregisterOnSharedPreferenceChangeListener(prefsListener)
         runCatching { ctx.unregisterReceiver(screenReceiver) }
-        io.shutdownNow()
+        io.shutdownNow(); colorIo.shutdownNow()
     }
 
     // ------------------------------------------------------------ media
@@ -200,15 +202,14 @@ class IslandController(base: Context) : IslandActions {
         if (!Prefs.artColor(ctx)) { colors = ArtColors.DEFAULT; if (island?.clockMode != true && currentNotif == null) island?.setScheme(colors); return }
         // Spotify a veces manda la canción antes que su portada: mantenemos el color actual hasta que llegue
         if (b == null || b.isRecycled) return
-        val key = trackKey
-        io.execute {
+        colorIo.execute {
             val sch = runCatching {
                 val small = Bitmap.createScaledBitmap(b.copy(Bitmap.Config.ARGB_8888, false), 32, 32, true)
                 val px = IntArray(32 * 32)
                 small.getPixels(px, 0, 32, 0, 0, 32, 32)
                 ArtColors.fromPixels(px)
             }.getOrDefault(ArtColors.DEFAULT)
-            main.post { if (trackKey == key) { colors = sch; if (island?.clockMode != true && currentNotif == null) island?.setScheme(sch) } }
+            main.post { if (art === b) { colors = sch; if (island?.clockMode != true && currentNotif == null) island?.setScheme(sch) } }
         }
     }
 

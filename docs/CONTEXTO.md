@@ -338,3 +338,8 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
   - La misma notificación publicada otra vez mientras se abre cortaba la animación: ahora el cambio espera a que termine (`applyUpdate`).
   - La ventana que detecta la pantalla completa está siempre puesta: antes se creaba al abrir la isla y avisaba tarde.
 - Si la isla se cierra a menos de 1,2 s de abrirse, el motivo queda en Diarias > Registro («⚠ La isla se cerró nada más abrirse»).
+
+## 2.21 — La isla de música coge siempre el color de la portada
+
+- `updateColors()` comparaba con la clave de la canción anterior (se llama antes de actualizar `trackKey`) y descartaba el color si la portada llegaba en el primer aviso: se quedaba el genérico o el de la canción previa. Ahora comprueba que la portada siga siendo la misma. Prueba: `SongColorTest`.
+- El color se calcula en su propio hilo (`colorIo`): antes hacía cola detrás de la búsqueda de la letra por internet.
