@@ -289,6 +289,10 @@ class WeatherIconView(ctx: Context) : View(ctx) {
     /** false en las miniaturas: se dibujan quietas. */
     var animated = true
 
+    /** Sobre fondo claro, las nubes blancas no se verían: todo se dibuja más oscuro. */
+    var onLight = false
+    private fun tone(c: Int) = if (onLight) Color.rgb((Color.red(c) * 0.56f).toInt(), (Color.green(c) * 0.6f).toInt(), (Color.blue(c) * 0.68f).toInt()) else c
+
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
     private val start = android.os.SystemClock.uptimeMillis()
@@ -342,7 +346,7 @@ class WeatherIconView(ctx: Context) : View(ctx) {
         moonPath.addCircle(cx, cy, r, Path.Direction.CW)
         val cut = Path().apply { addCircle(cx + r * 0.55f, cy - r * 0.35f, r * 0.85f, Path.Direction.CW) }
         moonPath.op(cut, Path.Op.DIFFERENCE)
-        p.style = Paint.Style.FILL; p.color = 0xFFF3E9C6.toInt()
+        p.style = Paint.Style.FILL; p.color = tone(0xFFF3E9C6.toInt())
         c.drawPath(moonPath, p)
     }
 
@@ -355,12 +359,12 @@ class WeatherIconView(ctx: Context) : View(ctx) {
         path.addCircle(x0 + s * 0.52f, cy - s * 0.08f, s * 0.21f, Path.Direction.CW)
         path.addCircle(x0 + s * 0.70f, cy + s * 0.01f, s * 0.15f, Path.Direction.CW)
         path.addRoundRect(x0 + s * 0.2f, cy, x0 + s * 0.84f, cy + s * 0.16f, s * 0.08f, s * 0.08f, Path.Direction.CW)
-        p.style = Paint.Style.FILL; p.color = col
+        p.style = Paint.Style.FILL; p.color = tone(col)
         c.drawPath(path, p)
     }
 
     private fun drops(c: Canvas, s: Float, t: Float, n: Int, strength: Float) {
-        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = s * 0.045f; p.color = 0xFF7CC4FF.toInt()
+        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = s * 0.045f; p.color = if (onLight) 0xFF2B7FD0.toInt() else 0xFF7CC4FF.toInt()
         val xs = if (n == 2) listOf(0.42f, 0.62f) else listOf(0.34f, 0.52f, 0.70f)
         xs.forEachIndexed { i, fx ->
             val ph = ((t * 1.4f + i * 0.37f) % 1f)
@@ -372,7 +376,7 @@ class WeatherIconView(ctx: Context) : View(ctx) {
     }
 
     private fun flakes(c: Canvas, s: Float, t: Float) {
-        p.style = Paint.Style.FILL; p.color = Color.WHITE
+        p.style = Paint.Style.FILL; p.color = tone(Color.WHITE)
         listOf(0.36f, 0.54f, 0.70f).forEachIndexed { i, fx ->
             val ph = ((t * 0.6f + i * 0.33f) % 1f)
             p.alpha = (255 * (1f - ph)).toInt().coerceIn(60, 255)
@@ -395,9 +399,24 @@ class WeatherIconView(ctx: Context) : View(ctx) {
         p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND; p.strokeWidth = s * 0.07f
         for (i in 0 until 4) {
             val dx = s * 0.06f * sin(t * 0.8f + i * 1.3f)
-            p.color = if (i % 2 == 0) 0xFFE2E7EE.toInt() else 0xFFB7C0CC.toInt()
+            p.color = tone(if (i % 2 == 0) 0xFFE2E7EE.toInt() else 0xFFB7C0CC.toInt())
             val y = s * (0.3f + i * 0.14f)
             c.drawLine(s * 0.18f + dx + (i % 2) * s * 0.08f, y, s * 0.82f + dx - ((i + 1) % 2) * s * 0.06f, y, p)
         }
+    }
+}
+
+/** Muestra de un tema: su fondo con su color dentro. [now] es el tema puesto, para que el borde se vea sobre él. */
+class ThemeDot(ctx: Context, private val theme: Palette, private val now: Palette, private val on: Boolean) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+    override fun onDraw(c: Canvas) {
+        val x = width / 2f; val r = minOf(width, height) / 2f
+        val body = r - context.dp(5f)
+        p.style = Paint.Style.FILL; p.color = theme.bg; c.drawCircle(x, r, body, p)
+        p.color = theme.accent; c.drawCircle(x, r, body * 0.46f, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = context.dp(1f); p.color = now.line; c.drawCircle(x, r, body, p)
+        if (on) { p.strokeWidth = context.dp(2.5f); p.color = now.ink; c.drawCircle(x, r, r - context.dp(1.5f), p) }
     }
 }

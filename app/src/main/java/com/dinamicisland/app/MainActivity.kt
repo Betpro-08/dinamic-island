@@ -41,12 +41,12 @@ class MainActivity : Activity() {
     private var statusText: TextView? = null
     private var heroTitle: TextView? = null
 
-    private val pal = Palette
-    private val surface = pal.surface
-    private val dimCol = pal.dim
-    private val green = pal.green
-    private val red = pal.red
-    private val yellow = pal.yellow
+    private var pal = Palette.ALL[0]
+    private val surface get() = pal.surface
+    private val dimCol get() = pal.dim
+    private val green get() = pal.green
+    private val red get() = pal.red
+    private val yellow get() = pal.yellow
 
     /** Color de la canción que suena; sin música, el de la paleta. */
     private var accent = pal.accent
@@ -54,26 +54,24 @@ class MainActivity : Activity() {
     private var accentAnim: android.animation.ValueAnimator? = null
     private val tints = ArrayList<(Int) -> Unit>()
 
+    private lateinit var root: FrameLayout
     private lateinit var bar: GlassBar
     private lateinit var barLp: FrameLayout.LayoutParams
     private var navInset = 0
     private var scroller: ViewGroup? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        pal = Palette.of(this); setTheme(pal.style); accent = pal.accent; accentGoal = accent
         super.onCreate(savedInstanceState)
         detector = ModeDetector(this)
         Morning.schedulePrefetch(this)
         askNotifPermission()
         Persistent.update(this)
-        val root = FrameLayout(this).apply { setBackgroundColor(pal.bg) }
+        root = FrameLayout(this)
         content = GlassSource(this)
         root.addView(content, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        bar = GlassBar(this, content, listOf(
-            R.drawable.g_isla to "Isla", R.drawable.g_avisos to "Avisos", R.drawable.g_tiempo to "Tiempo", R.drawable.g_musica to "Música",
-        )) { show(NAV_TABS[it]) }
-        bar.accent = accent
         barLp = FrameLayout.LayoutParams(MATCH_PARENT, dpi(64), Gravity.BOTTOM).apply { setMargins(dpi(18), 0, dpi(18), dpi(14)) }
-        root.addView(bar, barLp)
+        buildBar()
         root.setOnApplyWindowInsetsListener { _, insets ->
             val b = insets.getInsets(android.view.WindowInsets.Type.systemBars())
             val ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
@@ -86,6 +84,7 @@ class MainActivity : Activity() {
             insets
         }
         setContentView(root)
+        syncSystemBars()
         tab = savedInstanceState?.getInt("tab") ?: 0
         if (savedInstanceState == null) handleIntent(intent)
     }
@@ -243,6 +242,7 @@ class MainActivity : Activity() {
         col.addView(button("Restablecer tamaño y posición", false) { Prefs.resetGeometry(this); show(0) }, padLp())
 
         col.addView(section("Aspecto"))
+        col.addView(themePicker())
         col.addView(row(0, "Color según la portada", "La isla y esta app toman el color de la canción",
             switch(Prefs.artColor(this)) { Prefs.setArtColor(this, it); relayoutPreview(); followCover() }))
         col.addView(row(0, "Notificación fija", "Tócala en la cortina para sacar la isla. Sin música enseña la hora",
@@ -260,6 +260,84 @@ class MainActivity : Activity() {
         refreshStatus()
         startPreviewLoop()
         return scroll(col)
+    }
+
+    private fun buildBar() {
+        root.setBackgroundColor(pal.bg)
+        bar = GlassBar(this, pal, content, listOf(
+            R.drawable.g_isla to "Isla", R.drawable.g_avisos to "Avisos", R.drawable.g_tiempo to "Tiempo", R.drawable.g_musica to "Música",
+        )) { show(NAV_TABS[it]) }
+        bar.accent = accent
+        root.addView(bar, 1, barLp)
+    }
+
+    // ------------------------------------------------------------ temas
+
+    /** Los temas como círculos con su fondo y su color; el elegido lleva un borde. */
+    private fun themePicker(): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(22), dpi(10), dpi(22), dpi(6)) }
+        box.addView(text("Tema", 16.5f, pal.ink, true))
+        box.addView(text("Fondo y color de esta app. Con música, el color sale de la portada", 14f, dimCol, false).apply { setPadding(0, dpi(2), 0, dpi(12)) })
+        val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (p in Palette.ALL) {
+            val on = p === pal
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; isFocusable = true
+                setPadding(0, dpi(4), 0, dpi(6)); foreground = ripple(14f)
+                contentDescription = "Tema ${p.label}"; isSelected = on
+                setOnClickListener { chooseTheme(p) }
+            }
+            cell.addView(ThemeDot(this, p, pal, on), LinearLayout.LayoutParams(dpi(46), dpi(46)))
+            cell.addView(text(p.label, 12.5f, if (on) pal.ink else dimCol, on).apply { gravity = Gravity.CENTER; maxLines = 1; setPadding(0, dpi(6), 0, 0) })
+            r.addView(cell, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        }
+        // los círculos llegan a los márgenes de la pantalla aunque cada celda sea más ancha
+        box.addView(r, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { leftMargin = -dpi(8); rightMargin = -dpi(8) })
+        return box
+    }
+
+    /** Cambia de tema con un fundido: una foto de la pantalla anterior se desvanece sobre la nueva. */
+    private fun chooseTheme(p: Palette) {
+        if (p === pal || themeBusy) return
+        Prefs.setTheme(this, p.id)
+        if (!animatePreview || !android.animation.ValueAnimator.areAnimatorsEnabled() || root.width == 0) { applyTheme(p); return }
+        themeBusy = true
+        val shot = android.graphics.Bitmap.createBitmap(root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888)
+        val at = IntArray(2).also { root.getLocationInWindow(it) }
+        val area = android.graphics.Rect(at[0], at[1], at[0] + root.width, at[1] + root.height)
+        val done = { ok: Boolean ->
+            themeBusy = false
+            if (!isDestroyed) {
+                val veil = if (ok) ImageView(this).apply { setImageBitmap(shot); scaleType = ImageView.ScaleType.FIT_XY } else null
+                if (veil != null) root.addView(veil, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+                applyTheme(p)
+                veil?.animate()?.alpha(0f)?.setDuration(320)?.setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f))
+                    ?.withEndAction { root.removeView(veil) }?.start()
+            }
+        }
+        runCatching { android.view.PixelCopy.request(window, area, shot, { done(it == android.view.PixelCopy.SUCCESS) }, ui) }.onFailure { done(false) }
+    }
+
+    private var themeBusy = false
+
+    private fun applyTheme(p: Palette) {
+        pal = p
+        setTheme(p.style)      // cursor y ventanas emergentes
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(p.bg))
+        accentAnim?.cancel()
+        accent = MediaListenerService.coverAccent()?.let(p::readable) ?: p.accent; accentGoal = accent
+        val visible = bar.visibility
+        root.removeView(bar)
+        buildBar(); bar.visibility = visible
+        syncSystemBars()
+        show(tab)
+    }
+
+    /** Hora y batería en oscuro sobre el tema claro, y la ventana de arranque con el mismo fondo. */
+    private fun syncSystemBars() {
+        val both = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (pal.light) both else 0, both)
+        if (android.os.Build.VERSION.SDK_INT >= 31) splashScreen.setSplashScreenTheme(pal.style)
     }
 
     private fun refreshStatus() {
@@ -318,7 +396,7 @@ class MainActivity : Activity() {
     private fun demoArt(): android.graphics.Bitmap {
         val b = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
         val p = android.graphics.Paint().apply {
-            shader = android.graphics.LinearGradient(0f, 0f, 64f, 64f, pal.mix(pal.accent, pal.hero, 0.8f), pal.hero, android.graphics.Shader.TileMode.CLAMP)
+            shader = android.graphics.LinearGradient(0f, 0f, 64f, 64f, Palette.mix(pal.accent, pal.hero, 0.8f), pal.hero, android.graphics.Shader.TileMode.CLAMP)
         }
         android.graphics.Canvas(b).drawRect(0f, 0f, 64f, 64f, p)
         return b
@@ -347,7 +425,7 @@ class MainActivity : Activity() {
         // el fondo se funde con el de la app: la isla se ve recortada sobre el color de la canción
         tinted {
             val top = pal.heroFor(it)
-            card.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, pal.mix(top, pal.bg, 0.45f), pal.bg))
+            card.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, Palette.mix(top, pal.bg, 0.45f), pal.bg))
         }
         val cam = View(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF050505.toInt()); setStroke(dpi(2), 0xFF2A2725.toInt()) } }
         card.addView(cam, FrameLayout.LayoutParams(dpi(11), dpi(11), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dpi(14) })
@@ -1015,7 +1093,7 @@ class MainActivity : Activity() {
         tc.addView(text(Weather.describe(f.code), 19f, pal.ink, true).apply { setPadding(0, dpi(6), 0, 0) })
         tc.addView(text("Sensación de ${Weather.deg(f.feels)}", 15f, dimCol, false))
         top.addView(tc, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        top.addView(WeatherIconView(this).apply { set(f.code, f.isDay); animated = animatePreview }, LinearLayout.LayoutParams(dpi(124), dpi(124)))
+        top.addView(WeatherIconView(this).apply { onLight = pal.light; set(f.code, f.isDay); animated = animatePreview }, LinearLayout.LayoutParams(dpi(124), dpi(124)))
         c.addView(top)
 
         c.addView(text(Weather.rainText(f).replace(" · ", ", "), 17f, pal.ink, true).apply { setPadding(dpi(22), dpi(18), dpi(22), dpi(4)) })
@@ -1027,7 +1105,7 @@ class MainActivity : Activity() {
             val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
             cell.addView(text(if (i == 0) "Ahora" else "%02d h".format(h.hour), 13f, if (i == 0) pal.ink else dimCol, i == 0).apply { gravity = Gravity.CENTER; maxLines = 1 },
                 LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            cell.addView(WeatherIconView(this).apply { set(h.code, h.isDay); animated = false }, LinearLayout.LayoutParams(dpi(34), dpi(34)).apply { topMargin = dpi(6); bottomMargin = dpi(4) })
+            cell.addView(WeatherIconView(this).apply { onLight = pal.light; set(h.code, h.isDay); animated = false }, LinearLayout.LayoutParams(dpi(34), dpi(34)).apply { topMargin = dpi(6); bottomMargin = dpi(4) })
             cell.addView(text(Weather.deg(h.temp), 16f, pal.ink, true).apply { gravity = Gravity.CENTER })
             cell.addView(text(if (h.prob >= 10) "${h.prob} %" else " ", 13f, dimCol, false).apply { gravity = Gravity.CENTER })
             strip.addView(cell, LinearLayout.LayoutParams(dpi(60), WRAP_CONTENT))
@@ -1265,7 +1343,7 @@ class MainActivity : Activity() {
         order.forEachIndexed { i, id ->
             val arrows = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             fun arrow(icon: Int, enabled: Boolean, up: Boolean) = ImageView(this).apply {
-                setImageResource(icon); scaleType = ImageView.ScaleType.CENTER; isEnabled = enabled; imageAlpha = if (enabled) 255 else 90
+                setImageResource(icon); setColorFilter(pal.ink); scaleType = ImageView.ScaleType.CENTER; isEnabled = enabled; imageAlpha = if (enabled) 255 else 90
                 contentDescription = (if (up) "Subir " else "Bajar ") + Daily.title(id)
                 background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(surface) }
                 if (enabled) { foreground = ripple(12f); setOnClickListener { Daily.move(this@MainActivity, id, up); show(9) } }
@@ -1338,7 +1416,7 @@ class MainActivity : Activity() {
     private fun cardLp() = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
     private fun padLp() = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dpi(22), dpi(10), dpi(22), dpi(6)) }
 
-    private fun ripple(r: Float) = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(pal.alpha(pal.ink, 0x33)), null,
+    private fun ripple(r: Float) = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(Palette.alpha(pal.ink, 0x33)), null,
         GradientDrawable().apply { cornerRadius = dp(r); setColor(pal.ink) })
 
     /** Fila: icono opcional (0 = sin icono), título, explicación y control. Tocarla acciona su interruptor. */

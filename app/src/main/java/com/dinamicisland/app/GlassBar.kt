@@ -22,7 +22,7 @@ class GlassSource(ctx: Context) : FrameLayout(ctx) {
  * en los bordes como una lente. Es el único elemento de cristal de la app, porque es lo único que flota.
  */
 @SuppressLint("ViewConstructor")
-class GlassBar(ctx: Context, private val source: GlassSource, items: List<Pair<Int, String>>, private val onSelect: (Int) -> Unit) : FrameLayout(ctx) {
+class GlassBar(ctx: Context, private val pal: Palette, private val source: GlassSource, items: List<Pair<Int, String>>, private val onSelect: (Int) -> Unit) : FrameLayout(ctx) {
     private val row = LinearLayout(ctx)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val shape = Path()
@@ -31,7 +31,6 @@ class GlassBar(ctx: Context, private val source: GlassSource, items: List<Pair<I
     private var drawing = false
     private var pos = 0f                 // dónde está la marca (0 = primera pestaña)
     private var anim: android.animation.ValueAnimator? = null
-    private val pal = Palette
     var accent = pal.accent
         set(v) { field = v; paintItems(); invalidate() }
     var selected = 0
@@ -134,15 +133,15 @@ class GlassBar(ctx: Context, private val source: GlassSource, items: List<Pair<I
         drawing = false
         paint.style = Paint.Style.FILL
         // en Android 11 no hay desenfoque: el cristal es más opaco para que se lea
-        canvas.drawColor(if (canvas.isHardwareAccelerated && Build.VERSION.SDK_INT < 31) pal.alpha(pal.surface, 0xF0) else pal.alpha(pal.surface, 0xB8))
+        canvas.drawColor(if (canvas.isHardwareAccelerated && Build.VERSION.SDK_INT < 31) Palette.alpha(pal.surface, 0xF0) else Palette.alpha(pal.surface, 0xB8))
         // marca de la pestaña elegida
         val m = context.dp(6f); val cw = (w - 2 * m) / row.childCount
-        paint.color = pal.alpha(pal.ink, 0x24)
+        paint.color = Palette.alpha(pal.ink, pal.mark)
         canvas.drawRoundRect(m + cw * pos, m, m + cw * (pos + 1), h - m, h / 2, h / 2, paint)
         canvas.restore()
         // filo de luz: más claro arriba, como el canto de un cristal
         paint.color = Color.WHITE; paint.style = Paint.Style.STROKE; paint.strokeWidth = context.dp(1f)
-        paint.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(0x80FFFFFF.toInt(), 0x1FFFFFFF, 0x40FFFFFF), null, Shader.TileMode.CLAMP)
+        paint.shader = LinearGradient(0f, 0f, 0f, h, if (pal.light) intArrayOf(0x2E000000, 0x1F000000, 0x40000000) else intArrayOf(0x80FFFFFF.toInt(), 0x1FFFFFFF, 0x40FFFFFF), null, Shader.TileMode.CLAMP)
         val i = paint.strokeWidth / 2
         canvas.drawRoundRect(i, i, w - i, h - i, h / 2, h / 2, paint)
         paint.shader = null

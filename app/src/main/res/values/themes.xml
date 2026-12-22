@@ -8,6 +8,46 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
+    <!-- Uno por tema de Palette.kt: ventana de arranque, cursor y ventanas emergentes -->
+    <style name="Tema.Noche" parent="AppTheme">
+        <item name="android:windowBackground">#171C24</item>
+        <item name="android:colorBackground">#252C38</item>
+        <item name="android:colorAccent">#93C7FF</item>
+        <item name="android:colorPrimary">#93C7FF</item>
+    </style>
+    <style name="Tema.Bosque" parent="AppTheme">
+        <item name="android:windowBackground">#13201C</item>
+        <item name="android:colorBackground">#20312B</item>
+        <item name="android:colorAccent">#CDEB74</item>
+        <item name="android:colorPrimary">#CDEB74</item>
+    </style>
+    <style name="Tema.Ciruela" parent="AppTheme">
+        <item name="android:windowBackground">#231821</item>
+        <item name="android:colorBackground">#352632</item>
+        <item name="android:colorAccent">#FFA3B8</item>
+        <item name="android:colorPrimary">#FFA3B8</item>
+    </style>
+    <style name="Tema.Marino" parent="AppTheme">
+        <item name="android:windowBackground">#13203A</item>
+        <item name="android:colorBackground">#203153</item>
+        <item name="android:colorAccent">#FFD76A</item>
+        <item name="android:colorPrimary">#FFD76A</item>
+    </style>
+    <style name="Tema.Gris" parent="AppTheme">
+        <item name="android:windowBackground">#1E1F21</item>
+        <item name="android:colorBackground">#2E3033</item>
+        <item name="android:colorAccent">#F4F4F3</item>
+        <item name="android:colorPrimary">#F4F4F3</item>
+    </style>
+    <style name="Tema.Claro" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F2F3F5</item>
+        <item name="android:colorAccent">#2C57C9</item>
+        <item name="android:colorPrimary">#2C57C9</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
     <color name="bg">#171C24</color>
     <color name="accent">#93C7FF</color>
 </resources>

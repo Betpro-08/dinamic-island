@@ -54,6 +54,9 @@ object Prefs {
     fun setHeightPct(c: Context, v: Int) = sp(c).edit().putInt("height_pct", v).apply()
 
     /** Colorear la isla con el color de la portada. */
+    /** Tema de las pantallas de la app (id de Palette). */
+    fun theme(c: Context): String = sp(c).getString("app_theme", null) ?: "noche"
+    fun setTheme(c: Context, v: String) = sp(c).edit().putString("app_theme", v).apply()
     fun artColor(c: Context) = sp(c).getBoolean("art_color", true)
     fun setArtColor(c: Context, v: Boolean) = sp(c).edit().putBoolean("art_color", v).apply()
 

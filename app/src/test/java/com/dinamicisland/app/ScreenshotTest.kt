@@ -165,7 +165,7 @@ class ScreenshotTest {
         // con otra portada: así queda la app cuando suena una canción azul
         val tint = MainActivity::class.java.getDeclaredMethod("applyAccent", Int::class.javaPrimitiveType).apply { isAccessible = true }
         val warm = MainActivity::class.java.getDeclaredField("accent").apply { isAccessible = true }.getInt(a)
-        tint.invoke(a, Palette.readable(ArtColors.fromPixels(IntArray(1024) { 0xFF2F6BFF.toInt() }).accent)); open.invoke(a, 6); shoot("avisos_azul"); tint.invoke(a, warm); open.invoke(a, 0)
+        tint.invoke(a, Palette.of(a).readable(ArtColors.fromPixels(IntArray(1024) { 0xFF2F6BFF.toInt() }).accent)); open.invoke(a, 6); shoot("avisos_azul"); tint.invoke(a, warm); open.invoke(a, 0)
         val bar = all(root, GlassBar::class.java).single()
         fun nav(label: String) { val hit = ArrayList<View>(); bar.findViewsWithText(hit, label, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION); hit.first().performClick() }
         nav("Avisos"); shoot("avisos", 1)
@@ -184,14 +184,65 @@ class ScreenshotTest {
 
     /** Con cualquier color de portada se leen el botón (4,5:1) y el icono elegido de la barra (3:1). */
     @Test fun coverColorsReadable() {
-        // la píldora se pinta encima en sRGB, no con la mezcla lineal de las animaciones
-        fun ch(shift: Int) = ((Palette.surface shr shift and 255) * (255 - 0x24) + (Palette.ink shr shift and 255) * 0x24) / 255
-        val pill = android.graphics.Color.rgb(ch(16), ch(8), ch(0))
-        for (hue in 0 until 360 step 5) for (sat in listOf(0.3f, 0.7f, 1f)) for (v in listOf(0.3f, 0.7f, 1f)) {
-            val c = android.graphics.Color.HSVToColor(floatArrayOf(hue.toFloat(), sat, v))
-            val a = Palette.readable(ArtColors.fromPixels(IntArray(64) { c }).accent)
-            org.junit.Assert.assertTrue("tono $hue $sat $v: ${Palette.contrast(a, Palette.onAccent)} ${Palette.contrast(a, pill)}", Palette.contrast(a, Palette.onAccent) >= 4.5f && Palette.contrast(a, pill) >= 3f)
+        for (t in Palette.ALL) {
+            fun ch(shift: Int) = ((t.surface shr shift and 255) * (255 - t.mark) + (t.ink shr shift and 255) * t.mark) / 255
+            val pill = android.graphics.Color.rgb(ch(16), ch(8), ch(0))
+            for (hue in 0 until 360 step 5) for (sat in listOf(0.3f, 0.7f, 1f)) for (v in listOf(0.3f, 0.7f, 1f)) {
+                val c = android.graphics.Color.HSVToColor(floatArrayOf(hue.toFloat(), sat, v))
+                val a = t.readable(ArtColors.fromPixels(IntArray(64) { c }).accent)
+                org.junit.Assert.assertTrue("${t.id} tono $hue $sat $v: ${Palette.contrast(a, t.onAccent)} ${Palette.contrast(a, pill)}", Palette.contrast(a, t.onAccent) >= 4.5f && Palette.contrast(a, pill) >= 3f)
+            }
+            for (c in listOf(t.ink, t.dim, t.green, t.red, t.yellow)) org.junit.Assert.assertTrue("${t.id} texto", Palette.contrast(c, t.bg) >= 4.5f)
+            org.junit.Assert.assertTrue("${t.id} texto en botón", Palette.contrast(t.dim, t.surface) >= 4.5f && Palette.contrast(t.accent, t.onAccent) >= 4.5f)
         }
+    }
+
+    /** Cada tema se elige tocando su círculo, se aplica al momento y sigue puesto al volver a abrir la app. */
+    @Test fun themes() {
+        val app = RuntimeEnvironment.getApplication()
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+            .setNotificationListenerAccessGranted(android.content.ComponentName(app, MediaListenerService::class.java), true)
+        MainActivity.animatePreview = false
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        val root = a.window.decorView; val dm = a.resources.displayMetrics
+        val open = MainActivity::class.java.getDeclaredMethod("show", Int::class.javaPrimitiveType).apply { isAccessible = true }
+        fun scroll(v: View): android.widget.ScrollView? = v as? android.widget.ScrollView ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { scroll(g.getChildAt(it)) } }
+        val pal = MainActivity::class.java.getDeclaredField("pal").apply { isAccessible = true }
+        for (p in Palette.ALL.reversed()) {
+            open.invoke(a, 0)
+            val hit = ArrayList<View>(); root.findViewsWithText(hit, "Tema ${p.label}", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+            hit.single().performClick()
+            org.junit.Assert.assertSame(p, pal.get(a))
+            org.junit.Assert.assertEquals(p.id, Prefs.theme(app))
+            save(root, dm.widthPixels, dm.heightPixels, "tema_${p.id}_1.png", p.bg)
+            scroll(root)!!.scrollTo(0, dm.heightPixels * 62 / 100)
+            save(root, dm.widthPixels, dm.heightPixels, "tema_${p.id}_2.png", p.bg)
+            if (p.light) for ((t, n) in listOf(6 to "avisos", 9 to "diarios", 4 to "modos")) { open.invoke(a, t); save(root, dm.widthPixels, dm.heightPixels, "tema_claro_$n.png", p.bg) }
+            if (p.light) {
+                // con una previsión fija y reciente, para ver las nubes sobre el fondo claro sin usar la red
+                val place = Place("Chamberí", "Madrid", 40.4, -3.7)
+                Prefs.setWxPlace(app, place); Prefs.sp(app).edit().putLong("wx_cache_at", System.currentTimeMillis()).commit()
+                val f = Forecast(place, "2026-12-16", 10, 9.0, 7.0, 61, true, 12.0, 4.0, 61, 80, 3.2,
+                    (10..33).mapIndexed { i, h -> WxHour(h % 24, 9.0, listOf(0, 40, 80)[i % 3], 0.4, listOf(2, 3, 61)[i % 3], true) }, RainInfo(listOf(12 to 15), 80, 3.2))
+                MainActivity::class.java.getDeclaredField("wxForecast").apply { isAccessible = true }.set(a, f)
+                for ((t, n) in listOf(7 to "tiempo", 2 to "musica", 8 to "pausa")) { open.invoke(a, t); save(root, dm.widthPixels, dm.heightPixels, "tema_claro_$n.png", p.bg) }
+                Prefs.sp(app).edit().remove("wx_place").commit()
+            }
+        }
+        Prefs.setTheme(app, "ciruela")
+        val b = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        org.junit.Assert.assertEquals("ciruela", (pal.get(b) as Palette).id)
+        Prefs.setTheme(app, "no existe")
+        org.junit.Assert.assertEquals("noche", Palette.of(app).id)
+    }
+
+    /** La previsión sobre el tema claro: las nubes se tienen que ver. */
+    @Test fun weatherOnLight() {
+        val app = RuntimeEnvironment.getApplication()
+        val col = android.widget.LinearLayout(app)
+        for (code in listOf(0, 2, 3, 45, 51, 63, 73, 95)) col.addView(WeatherIconView(app).apply { onLight = true; animated = false; set(code, true) }, app.dpi(48), app.dpi(48))
+        save(col, app.dpi(48) * 8, app.dpi(48), "tema_claro_iconos.png", Palette.ALL.last().bg)
     }
 
     @Test fun notifSettings() {
