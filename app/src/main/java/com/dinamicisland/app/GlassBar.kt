@@ -31,7 +31,8 @@ class GlassBar(ctx: Context, private val source: GlassSource, items: List<Pair<I
     private var drawing = false
     private var pos = 0f                 // dónde está la marca (0 = primera pestaña)
     private var anim: android.animation.ValueAnimator? = null
-    var accent = Color.WHITE
+    private val pal = Palette.current
+    var accent = pal.accent
         set(v) { field = v; paintItems(); invalidate() }
     var selected = 0
         private set
@@ -43,7 +44,7 @@ class GlassBar(ctx: Context, private val source: GlassSource, items: List<Pair<I
         items.forEachIndexed { i, (icon, label) ->
             val b = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER
-                isClickable = true; isFocusable = true; foreground = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x22FFFFFF), null,
+                isClickable = true; isFocusable = true; foreground = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(pal.inkAlpha(0x22)), null,
                     android.graphics.drawable.GradientDrawable().apply { cornerRadius = ctx.dp(32f); setColor(Color.WHITE) }); contentDescription = label
                 setOnClickListener { onSelect(i) }
                 addView(ImageView(ctx).apply { setImageResource(icon); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }, LinearLayout.LayoutParams(ctx.dpi(24), ctx.dpi(24)))
@@ -73,8 +74,8 @@ class GlassBar(ctx: Context, private val source: GlassSource, items: List<Pair<I
         for (i in 0 until row.childCount) {
             val b = row.getChildAt(i) as ViewGroup
             // la etiqueta se queda blanca: con un botón de color debajo, el color solo no se leería
-            (b.getChildAt(0) as ImageView).setColorFilter(if (i == selected) accent else 0xFFE4DFDA.toInt())
-            (b.getChildAt(1) as TextView).setTextColor(if (i == selected) Color.WHITE else 0xFFE4DFDA.toInt())
+            (b.getChildAt(0) as ImageView).setColorFilter(if (i == selected) accent else pal.ink)
+            (b.getChildAt(1) as TextView).setTextColor(pal.ink)
             b.isSelected = i == selected
         }
     }
@@ -100,13 +101,13 @@ class GlassBar(ctx: Context, private val source: GlassSource, items: List<Pair<I
         if (w == 0f) return
         canvas.save()
         canvas.clipPath(shape)
-        canvas.drawColor(Color.BLACK)
+        canvas.drawColor(pal.bg)
         drawing = true
         if (canvas.isHardwareAccelerated && Build.VERSION.SDK_INT >= 31) {
             // el desenfoque se aclara en sus bordes: se hace con un margen que luego queda fuera de la barra
             node!!.setPosition(-margin, -margin, width + margin, height + margin)
             val c = node.beginRecording()
-            c.drawColor(Color.BLACK)
+            c.drawColor(pal.bg)
             c.translate(margin.toFloat(), margin.toFloat())
             drawSource(c)
             node.endRecording()
@@ -115,15 +116,15 @@ class GlassBar(ctx: Context, private val source: GlassSource, items: List<Pair<I
         drawing = false
         paint.style = Paint.Style.FILL
         // en Android 11 no hay desenfoque: el cristal es más opaco para que se lea
-        canvas.drawColor(if (canvas.isHardwareAccelerated && Build.VERSION.SDK_INT < 31) 0xF01A1817.toInt() else 0xB824211F.toInt())
+        canvas.drawColor(if (canvas.isHardwareAccelerated && Build.VERSION.SDK_INT < 31) pal.glass(0xF0) else pal.glass(0xB8))
         // marca de la pestaña elegida
         val m = context.dp(6f); val cw = (w - 2 * m) / row.childCount
-        paint.color = 0x24FFFFFF
+        paint.color = pal.inkAlpha(if (pal.light) 0x1C else 0x24)
         canvas.drawRoundRect(m + cw * pos, m, m + cw * (pos + 1), h - m, h / 2, h / 2, paint)
         canvas.restore()
         // filo de luz: más claro arriba, como el canto de un cristal
         paint.color = Color.WHITE; paint.style = Paint.Style.STROKE; paint.strokeWidth = context.dp(1f)
-        paint.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(0x80FFFFFF.toInt(), 0x1FFFFFFF, 0x40FFFFFF), null, Shader.TileMode.CLAMP)
+        paint.shader = LinearGradient(0f, 0f, 0f, h, if (pal.light) intArrayOf(0xF0FFFFFF.toInt(), 0x33000000, 0x40000000) else intArrayOf(0x80FFFFFF.toInt(), 0x1FFFFFFF, 0x40FFFFFF), null, Shader.TileMode.CLAMP)
         val i = paint.strokeWidth / 2
         canvas.drawRoundRect(i, i, w - i, h - i, h / 2, h / 2, paint)
         paint.shader = null
@@ -140,7 +141,7 @@ class GlassBar(ctx: Context, private val source: GlassSource, items: List<Pair<I
     private fun softBlur(canvas: Canvas) {
         val k = 6
         val b = Bitmap.createBitmap(width / k + 1, height / k + 1, Bitmap.Config.ARGB_8888)
-        Canvas(b).apply { drawColor(Color.BLACK); scale(1f / k, 1f / k); drawSource(this) }
+        Canvas(b).apply { drawColor(pal.bg); scale(1f / k, 1f / k); drawSource(this) }
         val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
         repeat(2) { boxBlur(px, b.width, b.height, 3, true); boxBlur(px, b.width, b.height, 3, false) }
         b.setPixels(px, 0, b.width, 0, 0, b.width, b.height)

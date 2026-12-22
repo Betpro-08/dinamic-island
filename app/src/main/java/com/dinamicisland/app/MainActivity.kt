@@ -32,7 +32,6 @@ class MainActivity : Activity() {
         /** Pestañas de la barra, en orden: Isla, Avisos, Tiempo y Música. */
         private val NAV_TABS = intArrayOf(0, 6, 7, 2)
         /** Color de la app cuando no suena nada. */
-        private const val WARM = 0xFFFFB07C.toInt()
     }
 
     private lateinit var content: GlassSource
@@ -42,16 +41,16 @@ class MainActivity : Activity() {
     private var statusText: TextView? = null
     private var heroTitle: TextView? = null
 
-    // Negro como la propia isla y neutros cálidos; el único color sale de la portada que suena.
-    private val surface = 0xFF1D1A18.toInt()
-    private val dimCol = 0xFFA8A09A.toInt()
-    private val green = 0xFF8FD9A8.toInt()
-    private val red = 0xFFFF8F87.toInt()
-    private val yellow = 0xFFF0C674.toInt()
+    private val pal = Palette.current
+    private val surface = pal.surface
+    private val dimCol = pal.dim
+    private val green = pal.green
+    private val red = pal.red
+    private val yellow = pal.yellow
 
-    /** Color de la canción que suena; sin música, un tono cálido fijo. */
-    private var accent = WARM
-    private var accentGoal = WARM
+    /** Color de la canción que suena; sin música, el de la paleta. */
+    private var accent = pal.accent
+    private var accentGoal = pal.accent
     private var accentAnim: android.animation.ValueAnimator? = null
     private val tints = ArrayList<(Int) -> Unit>()
 
@@ -66,7 +65,7 @@ class MainActivity : Activity() {
         Morning.schedulePrefetch(this)
         askNotifPermission()
         Persistent.update(this)
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val root = FrameLayout(this).apply { setBackgroundColor(pal.bg) }
         content = GlassSource(this)
         root.addView(content, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         bar = GlassBar(this, content, listOf(
@@ -185,7 +184,7 @@ class MainActivity : Activity() {
 
     /** Pide el color de la portada y, si ha cambiado, tiñe la app poco a poco. */
     private fun followCover() {
-        val goal = MediaListenerService.coverAccent() ?: WARM
+        val goal = MediaListenerService.coverAccent() ?: pal.accent
         if (goal == accentGoal) return
         accentGoal = goal
         accentAnim?.cancel()
@@ -212,7 +211,7 @@ class MainActivity : Activity() {
 
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dpi(22), dpi(4), dpi(22), dpi(10)) }
         val txt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        heroTitle = text("", 30f, Color.WHITE, false).apply { typeface = Type.bold(this@MainActivity) }
+        heroTitle = text("", 30f, pal.ink, false).apply { typeface = Type.bold(this@MainActivity) }
         statusText = text("", 14f, dimCol, false).apply { setPadding(0, dpi(2), 0, 0) }
         txt.addView(heroTitle); txt.addView(statusText)
         head.addView(txt, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = dpi(12) })
@@ -291,15 +290,15 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(22), dpi(10), dpi(22), dpi(2)) }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val v = text(fmt(value), 15f, dimCol, false).apply { fontFeatureSettings = "tnum" }
-        top.addView(text(label, 16f, Color.WHITE, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        top.addView(text(label, 16f, pal.ink, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         top.addView(v)
         box.addView(top)
         val sb = SeekBar(this).apply {
             this.max = max - min; progress = value - min; contentDescription = label
             setPadding(dpi(10), 0, dpi(10), 0); splitTrack = false
-            thumb = GradientDrawable().apply { shape = GradientDrawable.OVAL; setSize(dpi(22), dpi(22)); setColor(Color.WHITE) }
+            thumb = GradientDrawable().apply { shape = GradientDrawable.OVAL; setSize(dpi(22), dpi(22)); setColor(pal.ink) }
             thumbOffset = dpi(11)
-            progressBackgroundTintList = ColorStateList.valueOf(0xFFB9B0A8.toInt())
+            progressBackgroundTintList = ColorStateList.valueOf(pal.dim)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) { v.text = fmt(p + min); if (u) set(p + min) }
                 override fun onStartTrackingTouch(s: SeekBar) {}
@@ -319,7 +318,7 @@ class MainActivity : Activity() {
     private fun demoArt(): android.graphics.Bitmap {
         val b = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
         val p = android.graphics.Paint().apply {
-            shader = android.graphics.LinearGradient(0f, 0f, 64f, 64f, 0xFFFF6A3D.toInt(), 0xFFE0306A.toInt(), android.graphics.Shader.TileMode.CLAMP)
+            shader = android.graphics.LinearGradient(0f, 0f, 64f, 64f, if (pal.light) pal.accent else androidMix(pal.accent, pal.hero, 0.8f), pal.hero, android.graphics.Shader.TileMode.CLAMP)
         }
         android.graphics.Canvas(b).drawRect(0f, 0f, 64f, 64f, p)
         return b
@@ -345,10 +344,10 @@ class MainActivity : Activity() {
     private fun previewCard(): View {
         var scheme = ArtColors.DEFAULT
         val card = FrameLayout(this).apply { minimumHeight = dpi(176); setPadding(0, dpi(18), 0, dpi(24)) }
-        // el fondo se funde en negro con la app: la isla se ve recortada sobre el color de la canción
+        // el fondo se funde con el de la app: la isla se ve recortada sobre el color de la canción
         tinted {
-            val top = androidMix(it, Color.BLACK, 0.52f)
-            card.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, androidMix(top, Color.BLACK, 0.45f), Color.BLACK))
+            val top = Palette.heroFor(pal, it)
+            card.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, androidMix(top, pal.bg, 0.45f), pal.bg))
         }
         val cam = View(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF050505.toInt()); setStroke(dpi(2), 0xFF2A2725.toInt()) } }
         card.addView(cam, FrameLayout.LayoutParams(dpi(11), dpi(11), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dpi(14) })
@@ -385,11 +384,10 @@ class MainActivity : Activity() {
             }
         }
         refreshPreview()
-        card.addView(text("Toca la isla para abrirla", 14f, 0xFFE4DFDA.toInt(), false), FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        card.addView(text("Toca la isla para abrirla", 14f, pal.ink, false), FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
         return card
     }
 
-    private fun androidMix(a: Int, b: Int, t: Float) = android.animation.ArgbEvaluator().evaluate(t, a, b) as Int
 
     private fun startPreviewLoop() {
         if (!animatePreview) return
@@ -429,7 +427,7 @@ class MainActivity : Activity() {
         val chips = ArrayList<TextView>()
     }
 
-    private fun button(label: String, primary: Boolean, click: () -> Unit) = text(label, 16f, if (primary) Color.BLACK else Color.WHITE, true).apply {
+    private fun button(label: String, primary: Boolean, click: () -> Unit) = text(label, 16f, if (primary) pal.onAccent else pal.ink, true).apply {
         gravity = Gravity.CENTER; minHeight = dpi(50); isFocusable = true
         setPadding(dpi(20), dpi(12), dpi(20), dpi(12))
         val shape = GradientDrawable().apply { cornerRadius = dp(16f); setColor(surface) }
@@ -439,16 +437,16 @@ class MainActivity : Activity() {
     }
 
     /** Etiqueta con forma de botón al final de una fila. */
-    private fun pill(label: String) = text(label, 15f, Color.WHITE, true).apply {
+    private fun pill(label: String) = text(label, 15f, pal.ink, true).apply {
         setPadding(dpi(14), dpi(8), dpi(14), dpi(8))
         background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(surface) }
     }
 
     private fun field(h: String) = EditText(this).apply {
-        hint = h; contentDescription = h; setHintTextColor(dimCol); setTextColor(Color.WHITE)
+        hint = h; contentDescription = h; setHintTextColor(dimCol); setTextColor(pal.ink)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); isSingleLine = true; typeface = Type.regular(this@MainActivity)
         minHeight = dpi(50)
-        background = GradientDrawable().apply { cornerRadius = dp(16f); setColor(surface); setStroke(dpi(1), 0xFF7A726C.toInt()) }
+        background = GradientDrawable().apply { cornerRadius = dp(16f); setColor(surface); setStroke(dpi(1), pal.line) }
         setPadding(dpi(16), dpi(12), dpi(16), dpi(12))
     }
 
@@ -479,10 +477,10 @@ class MainActivity : Activity() {
 
         // ---- resultados
         val box = card().apply { setPadding(pad, dpi(16), pad, 0); visibility = View.GONE }
-        val title = text("", 20f, Color.WHITE, true)
+        val title = text("", 20f, pal.ink, true)
         val sub = text("", 14f, dimCol, false)
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            progressBackgroundTintList = ColorStateList.valueOf(0xFFB9B0A8.toInt())
+            progressBackgroundTintList = ColorStateList.valueOf(pal.dim)
         }
         tinted { bar.progressTintList = ColorStateList.valueOf(it) }
         box.addView(title); box.addView(sub)
@@ -523,7 +521,7 @@ class MainActivity : Activity() {
     private fun accountCard(): View {
         val c = card()
         val pad = dpi(22)
-        fun para(s: String, color: Int = 0xFFE4DFDA.toInt(), size: Float = 15f) =
+        fun para(s: String, color: Int = pal.ink, size: Float = 15f) =
             text(s, size, color, false).apply { setPadding(pad, dpi(6), pad, dpi(6)); setLineSpacing(0f, 1.15f) }
         when {
             Spotify.clientId(this).isBlank() -> {
@@ -634,7 +632,7 @@ class MainActivity : Activity() {
             for (r in j.rows) {
                 val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dpi(8), 0, dpi(8)) }
                 val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                tx.addView(text(r.track.title, 16f, Color.WHITE, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                tx.addView(text(r.track.title, 16f, pal.ink, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
                 tx.addView(text(r.track.artists, 14f, dimCol, false).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
                 line.addView(tx, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = dpi(8) })
                 val chip = text("…", 14f, dimCol, false)
@@ -759,7 +757,7 @@ class MainActivity : Activity() {
             sb.append('\n')
         }
         val body = sb.toString().ifBlank { "Todavía no ha llegado ninguna notificación de FotMob." }
-        val tv = text(body, 12.5f, Color.WHITE, false).apply { setPadding(dpi(20), dpi(12), dpi(20), dpi(12)); setTextIsSelectable(true) }
+        val tv = text(body, 12.5f, pal.ink, false).apply { setPadding(dpi(20), dpi(12), dpi(20), dpi(12)); setTextIsSelectable(true) }
         android.app.AlertDialog.Builder(this)
             .setTitle("Notificaciones de FotMob")
             .setView(ScrollView(this).apply { addView(tv) })
@@ -884,7 +882,7 @@ class MainActivity : Activity() {
     private fun meteoredCard(place: Place?): View {
         val c = card()
         val pad = dpi(22)
-        fun para(s: String, color: Int = 0xFFE4DFDA.toInt(), size: Float = 15f) =
+        fun para(s: String, color: Int = pal.ink, size: Float = 15f) =
             text(s, size, color, false).apply { setPadding(pad, dpi(6), pad, dpi(6)); setLineSpacing(0f, 1.15f) }
         fun lp(top: Int = 0, bottom: Int = dpi(10)) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(pad, top, pad, bottom) }
         if (!Meteored.enabled(this)) {
@@ -1009,24 +1007,24 @@ class MainActivity : Activity() {
         val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dpi(22), dpi(6), dpi(22), 0) }
         val tc = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        tc.addView(text(Weather.deg(f.temp), 76f, Color.WHITE, false).apply { typeface = Type.medium(this@MainActivity); includeFontPadding = false; letterSpacing = -0.03f })
-        tc.addView(text(Weather.describe(f.code), 19f, Color.WHITE, true).apply { setPadding(0, dpi(6), 0, 0) })
+        tc.addView(text(Weather.deg(f.temp), 76f, pal.ink, false).apply { typeface = Type.medium(this@MainActivity); includeFontPadding = false; letterSpacing = -0.03f })
+        tc.addView(text(Weather.describe(f.code), 19f, pal.ink, true).apply { setPadding(0, dpi(6), 0, 0) })
         tc.addView(text("Sensación de ${Weather.deg(f.feels)}", 15f, dimCol, false))
         top.addView(tc, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         top.addView(WeatherIconView(this).apply { set(f.code, f.isDay); animated = animatePreview }, LinearLayout.LayoutParams(dpi(124), dpi(124)))
         c.addView(top)
 
-        c.addView(text(Weather.rainText(f).replace(" · ", ", "), 17f, Color.WHITE, true).apply { setPadding(dpi(22), dpi(18), dpi(22), dpi(4)) })
+        c.addView(text(Weather.rainText(f).replace(" · ", ", "), 17f, pal.ink, true).apply { setPadding(dpi(22), dpi(18), dpi(22), dpi(4)) })
         c.addView(text("Hoy, ${Weather.describe(f.dayCode).lowercase()}. Máxima ${Weather.deg(f.max)}, mínima ${Weather.deg(f.min)}" +
             (if (f.dayProbMax > 0) " y lluvia al ${f.dayProbMax}\u00A0%." else "."), 15f, dimCol, false).apply { setPadding(dpi(22), 0, dpi(22), dpi(6)) })
 
         val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dpi(12), dpi(12), dpi(12), dpi(4)) }
         f.hours.forEachIndexed { i, h ->
             val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-            cell.addView(text(if (i == 0) "Ahora" else "%02d h".format(h.hour), 13f, if (i == 0) Color.WHITE else dimCol, i == 0).apply { gravity = Gravity.CENTER; maxLines = 1 },
+            cell.addView(text(if (i == 0) "Ahora" else "%02d h".format(h.hour), 13f, if (i == 0) pal.ink else dimCol, i == 0).apply { gravity = Gravity.CENTER; maxLines = 1 },
                 LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             cell.addView(WeatherIconView(this).apply { set(h.code, h.isDay); animated = false }, LinearLayout.LayoutParams(dpi(34), dpi(34)).apply { topMargin = dpi(6); bottomMargin = dpi(4) })
-            cell.addView(text(Weather.deg(h.temp), 16f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
+            cell.addView(text(Weather.deg(h.temp), 16f, pal.ink, true).apply { gravity = Gravity.CENTER })
             cell.addView(text(if (h.prob >= 10) "${h.prob} %" else " ", 13f, dimCol, false).apply { gravity = Gravity.CENTER })
             strip.addView(cell, LinearLayout.LayoutParams(dpi(60), WRAP_CONTENT))
         }
@@ -1172,7 +1170,7 @@ class MainActivity : Activity() {
         }
         r.addView(ImageView(this), LinearLayout.LayoutParams(dpi(38), dpi(38)))
         val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        tx.addView(text("", 16.5f, Color.WHITE, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        tx.addView(text("", 16.5f, pal.ink, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
         tx.addView(text("", 14f, dimCol, false).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
         r.addView(tx, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dpi(14); rightMargin = dpi(8) })
         r.addView(switch(false) {})
@@ -1214,8 +1212,8 @@ class MainActivity : Activity() {
             setPadding(dpi(14), dpi(8), dpi(20), 0); contentDescription = "Volver a $label"; isFocusable = true
             setOnClickListener { show(to) }
         }
-        b.addView(ImageView(this).apply { setImageResource(R.drawable.g_atras) }, LinearLayout.LayoutParams(dpi(24), dpi(24)))
-        b.addView(text(label, 16f, Color.WHITE, true).apply { setPadding(dpi(4), 0, 0, 0) })
+        b.addView(ImageView(this).apply { setImageResource(R.drawable.g_atras); setColorFilter(pal.ink) }, LinearLayout.LayoutParams(dpi(24), dpi(24)))
+        b.addView(text(label, 16f, pal.ink, true).apply { setPadding(dpi(4), 0, 0, 0) })
         col.addView(b, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
     }
 
@@ -1320,12 +1318,12 @@ class MainActivity : Activity() {
 
     private fun header(title: String, sub: String?): View {
         val h = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(22), dpi(18), dpi(22), dpi(12)) }
-        h.addView(text(title, 30f, Color.WHITE, true).apply { typeface = Type.bold(this@MainActivity) })
+        h.addView(text(title, 30f, pal.ink, true).apply { typeface = Type.bold(this@MainActivity) })
         if (sub != null) h.addView(text(sub, 15f, dimCol, false).apply { setPadding(0, dpi(4), 0, 0) })
         return h
     }
 
-    private fun section(s: String) = text(s, 20f, Color.WHITE, true).apply {
+    private fun section(s: String) = text(s, 20f, pal.ink, true).apply {
         typeface = Type.bold(this@MainActivity); setPadding(dpi(22), dpi(30), dpi(22), dpi(6)); isAccessibilityHeading = true
     }
 
@@ -1336,8 +1334,8 @@ class MainActivity : Activity() {
     private fun cardLp() = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
     private fun padLp() = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dpi(22), dpi(10), dpi(22), dpi(6)) }
 
-    private fun ripple(r: Float) = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null,
-        GradientDrawable().apply { cornerRadius = dp(r); setColor(Color.WHITE) })
+    private fun ripple(r: Float) = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(pal.inkAlpha(0x33)), null,
+        GradientDrawable().apply { cornerRadius = dp(r); setColor(pal.ink) })
 
     /** Fila: icono opcional (0 = sin icono), título, explicación y control. Tocarla acciona su interruptor. */
     private fun row(icon: Int, title: String, sub: String?, trailing: View?): LinearLayout {
@@ -1345,10 +1343,10 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dpi(56)
             setPadding(dpi(22), dpi(10), dpi(22), dpi(10)); foreground = ripple(0f)
         }
-        if (icon != 0) r.addView(ImageView(this).apply { setImageResource(icon); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
+        if (icon != 0) r.addView(ImageView(this).apply { setImageResource(icon); setColorFilter(pal.ink); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
             LinearLayout.LayoutParams(dpi(26), dpi(26)).apply { rightMargin = dpi(16) })
         val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        tx.addView(text(title, 16.5f, Color.WHITE, true))
+        tx.addView(text(title, 16.5f, pal.ink, true))
         if (sub != null) tx.addView(text(sub, 14f, dimCol, false).apply { setPadding(0, dpi(2), 0, 0) })
         r.addView(tx, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = dpi(14) })
         if (trailing != null) r.addView(trailing)
@@ -1367,8 +1365,8 @@ class MainActivity : Activity() {
         val checked = intArrayOf(android.R.attr.state_checked)
         fun states(a: Drawable, b: Drawable) = android.graphics.drawable.StateListDrawable().apply { addState(checked, a); addState(intArrayOf(), b); setExitFadeDuration(160); setEnterFadeDuration(160) }
         val onTrack = GradientDrawable().apply { cornerRadius = dp(14f); setSize(dpi(52), dpi(28)) }
-        val offTrack = GradientDrawable().apply { cornerRadius = dp(14f); setSize(dpi(52), dpi(28)); setColor(surface); setStroke(dpi(2), 0xFF8A817A.toInt()) }
-        thumbDrawable = KnobDrawable(dpi(28), dp(9.5f), Color.BLACK, 0xFFD8D1CB.toInt())
+        val offTrack = GradientDrawable().apply { cornerRadius = dp(14f); setSize(dpi(52), dpi(28)); setColor(surface); setStroke(dpi(2), pal.line) }
+        thumbDrawable = KnobDrawable(dpi(28), dp(9.5f), pal.onAccent, pal.dim)
         trackDrawable = states(onTrack, offTrack)
         tinted { onTrack.setColor(it) }
         isChecked = on

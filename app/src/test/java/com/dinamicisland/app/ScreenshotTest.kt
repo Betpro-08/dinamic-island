@@ -182,6 +182,27 @@ class ScreenshotTest {
         check(all(root, TextView::class.java).any { it.text == "Transición con bolita" }) { "atrás debe volver a Avisos" }
     }
 
+    /** Las mismas pantallas con cada paleta, para compararlas. */
+    @Test fun palettes() {
+        val app = RuntimeEnvironment.getApplication()
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+            .setNotificationListenerAccessGranted(android.content.ComponentName(app, MediaListenerService::class.java), true)
+        MainActivity.animatePreview = false
+        val before = Palette.current
+        val open = MainActivity::class.java.getDeclaredMethod("show", Int::class.javaPrimitiveType).apply { isAccessible = true }
+        for (p in Palette.ALL) {
+            Palette.current = p
+            val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+            val dm = a.resources.displayMetrics
+            for ((t, n) in listOf(0 to "isla", 6 to "avisos", 7 to "tiempo", 4 to "modos")) {
+                open.invoke(a, t); Thread.sleep(300)
+                save(a.window.decorView, dm.widthPixels, dm.heightPixels, "pal_${p.name}_$n.png", p.bg)
+            }
+        }
+        Palette.current = before
+    }
+
     @Test fun notifSettings() {
         val i = android.content.Intent(RuntimeEnvironment.getApplication(), MainActivity::class.java).putExtra("tab", 6)
         val a = Robolectric.buildActivity(MainActivity::class.java, i).setup().get()
