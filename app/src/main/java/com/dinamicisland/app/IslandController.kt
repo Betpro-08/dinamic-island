@@ -197,6 +197,16 @@ class IslandController(base: Context) : IslandActions {
         evaluate()
     }
 
+    /** Color de la portada para la app. Entre dos canciones se mantiene el anterior hasta que llega la nueva portada. */
+    fun coverAccent(): Int? = if (meta != null && colors != ArtColors.DEFAULT && Prefs.artColor(ctx)) colors.accent else null
+
+    /** Título, artista y portada de lo que suena, para la vista previa de la app. */
+    fun song(): Triple<String, String, Bitmap>? {
+        val m = meta ?: return null
+        val b = art?.takeIf { !it.isRecycled } ?: return null
+        return Triple(m.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty(), m.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty(), b)
+    }
+
     private fun updateColors() {
         val b = art
         if (!Prefs.artColor(ctx)) { colors = ArtColors.DEFAULT; if (island?.clockMode != true && currentNotif == null) island?.setScheme(colors); return }
@@ -659,12 +669,12 @@ class IslandController(base: Context) : IslandActions {
         if (n.study != null && pendingDailyStudy) {
             pendingDailyStudy = false
             Daily.markDone(ctx, Daily.STUDY)
-            Morning.log(ctx, "📚 Día de estudio mostrado en la isla")
+            Morning.log(ctx, "Día de estudio mostrado en la isla")
         }
         if (n.wx != null && pendingDailyWx) {
             pendingDailyWx = false
             Daily.markDone(ctx, Daily.WX)
-            Morning.log(ctx, "☀ Tiempo mostrado en la isla")
+            Morning.log(ctx, "Tiempo mostrado en la isla")
         }
     }
 

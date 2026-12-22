@@ -7,7 +7,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -30,24 +29,36 @@ class MainActivity : Activity() {
     companion object {
         /** Solo se desactiva en las pruebas automáticas. */
         @JvmStatic var animatePreview = true
-        /** Pestañas de la barra inferior, en orden (7 = Tiempo). */
-        private val NAV_TABS = intArrayOf(0, 1, 7, 2, 3, 4)
+        /** Pestañas de la barra, en orden: Isla, Avisos, Tiempo y Música. */
+        private val NAV_TABS = intArrayOf(0, 6, 7, 2)
+        /** Color de la app cuando no suena nada. */
+        private const val WARM = 0xFFFFB07C.toInt()
     }
 
-    private lateinit var content: FrameLayout
-    private val navItems = ArrayList<TextView>()
+    private lateinit var content: GlassSource
     private var tab = 0
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var detector: ModeDetector
     private var statusText: TextView? = null
     private var heroTitle: TextView? = null
 
-    private val bgCol = 0xFF0B0B10.toInt()
-    private val cardCol = 0xFF16161F.toInt()
-    private val chipCol = 0xFF23233A.toInt()
-    private val dimCol = 0xFF8A8A99.toInt()
-    private val green = 0xFF6FE8A4.toInt()
-    private val red = 0xFFFF7E98.toInt()
+    // Negro como la propia isla y neutros cálidos; el único color sale de la portada que suena.
+    private val surface = 0xFF1D1A18.toInt()
+    private val dimCol = 0xFFA8A09A.toInt()
+    private val green = 0xFF8FD9A8.toInt()
+    private val red = 0xFFFF8F87.toInt()
+    private val yellow = 0xFFF0C674.toInt()
+
+    /** Color de la canción que suena; sin música, un tono cálido fijo. */
+    private var accent = WARM
+    private var accentGoal = WARM
+    private var accentAnim: android.animation.ValueAnimator? = null
+    private val tints = ArrayList<(Int) -> Unit>()
+
+    private lateinit var bar: GlassBar
+    private lateinit var barLp: FrameLayout.LayoutParams
+    private var navInset = 0
+    private var scroller: ViewGroup? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,19 +66,33 @@ class MainActivity : Activity() {
         Morning.schedulePrefetch(this)
         askNotifPermission()
         Persistent.update(this)
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bgCol) }
-        content = FrameLayout(this)
-        root.addView(content, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
-        root.addView(buildNav(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        root.setOnApplyWindowInsetsListener { v, insets ->
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        content = GlassSource(this)
+        root.addView(content, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        bar = GlassBar(this, content, listOf(
+            R.drawable.g_isla to "Isla", R.drawable.g_avisos to "Avisos", R.drawable.g_tiempo to "Tiempo", R.drawable.g_musica to "Música",
+        )) { show(NAV_TABS[it]) }
+        bar.accent = accent
+        barLp = FrameLayout.LayoutParams(MATCH_PARENT, dpi(64), Gravity.BOTTOM).apply { setMargins(dpi(18), 0, dpi(18), dpi(14)) }
+        root.addView(bar, barLp)
+        root.setOnApplyWindowInsetsListener { _, insets ->
             val b = insets.getInsets(android.view.WindowInsets.Type.systemBars())
-            v.setPadding(0, b.top, 0, b.bottom)
+            val ime = insets.getInsets(android.view.WindowInsets.Type.ime()).bottom
+            // con el teclado abierto la barra se aparta para no tapar lo que escribes
+            content.setPadding(0, b.top, 0, ime)
+            bar.visibility = if (ime > 0) View.GONE else View.VISIBLE
+            navInset = b.bottom
+            barLp.bottomMargin = dpi(14) + b.bottom; bar.layoutParams = barLp
+            scroller?.let { it.setPadding(it.paddingLeft, it.paddingTop, it.paddingRight, barSpace()) }
             insets
         }
         setContentView(root)
         tab = savedInstanceState?.getInt("tab") ?: 0
         if (savedInstanceState == null) handleIntent(intent)
     }
+
+    /** Hueco al final de cada pantalla para que la barra flotante no tape lo último. */
+    private fun barSpace() = dpi(64 + 14 + 22) + navInset
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -100,6 +125,7 @@ class MainActivity : Activity() {
         MediaListenerService.restoreIsland()      // si la quitaste deslizando, vuelve
         MediaListenerService.checkDaily("al abrir la app")
         KeepAliveService.sync(this)
+        MediaListenerService.coverAccent()?.let { accentGoal = it; applyAccent(it) }
         show(tab); ui.post(refresher)
     }
     override fun onPause() {
@@ -107,50 +133,74 @@ class MainActivity : Activity() {
         PlaylistAnalyzer.listener = null
         ui.removeCallbacks(refresher)
         stopPreviewLoop()
-        MediaListenerService.setPreview(false)
+        endLivePreview()
     }
 
     private val refresher = object : Runnable {
-        override fun run() { refreshStatus(); ui.postDelayed(this, 1500) }
+        override fun run() { refreshStatus(); followCover(); refreshPreview(); ui.postDelayed(this, 1500) }
     }
 
     // ------------------------------------------------------------ navegación
 
-    private fun buildNav(): View {
-        val nav = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(0xFF111119.toInt())
-            setPadding(0, dpi(8), 0, dpi(8))
-        }
-        listOf("◉\nInicio", "⬭\nIsla", "☀\nTiempo", "♫\nLetras", "⊘\nApps", "◐\nModos").forEachIndexed { k, s ->
-            val t = TextView(this).apply {
-                text = s; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                setLineSpacing(0f, 1.1f)
-                setOnClickListener { show(NAV_TABS[k]) }
-            }
-            navItems.add(t)
-            nav.addView(t, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        }
-        return nav
-    }
+    /** Pantalla a la que se vuelve desde [i], o null si es una de las cuatro pestañas. */
+    private fun parentOf(i: Int): Int? = when (i) { 3, 4 -> 0; 5 -> 4; 8, 9, 10 -> 6; else -> null }
 
-    private fun show(i: Int) {
-        if (tab == 1 && i != 1) MediaListenerService.setPreview(false)
+    private fun show(target: Int) {
+        val i = if (target == 1) 0 else target      // la antigua pestaña «Isla» es ahora la primera
+        endLivePreview()
         PlaylistAnalyzer.listener = null
         lyricsUi = null
         stopPreviewLoop()
+        val same = tab == i && content.childCount > 0
+        val keepScroll = if (same) (content.getChildAt(0) as? ScrollView)?.scrollY ?: 0 else 0
+        val deeper = parentOf(i) == tab
         tab = i
-        val hl = when (i) { 5 -> 4; 6, 8, 9 -> 0; else -> i }
-        navItems.forEachIndexed { k, t -> t.setTextColor(if (NAV_TABS[k] == hl) ACCENT2 else 0xFF777777.toInt()) }
+        var root = i
+        while (parentOf(root) != null) root = parentOf(root)!!
+        bar.select(NAV_TABS.indexOf(root), animate = animatePreview)
         content.removeAllViews()
-        statusText = null; heroTitle = null
-        content.addView(
-            when (i) { 1 -> islandTab(); 2 -> lyricsTab(); 3 -> appsTab(); 4 -> modesTab(); 5 -> gamesScreen(); 6 -> notifScreen(); 7 -> weatherTab(); 8 -> pausaScreen(); 9 -> dailyScreen(); else -> homeTab() },
-            FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT),
-        )
+        statusText = null; heroTitle = null; scroller = null
+        tints.clear()
+        val v = when (i) {
+            2 -> lyricsTab(); 3 -> appsTab(); 4 -> modesTab(); 5 -> gamesScreen(); 6 -> alertsTab(); 7 -> weatherTab()
+            8 -> pausaScreen(); 9 -> dailyScreen(); 10 -> notifAppsScreen(); else -> homeTab()
+        }
+        content.addView(v, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        if (same) { if (keepScroll > 0) v.post { v.scrollTo(0, keepScroll) } }
+        else if (animatePreview && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            // entra desde abajo al cambiar de pestaña y desde la derecha al entrar en un apartado
+            v.alpha = 0f
+            if (deeper) v.translationX = dp(28f) else v.translationY = dp(14f)
+            v.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(260)
+                .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f)).start()
+        }
     }
 
-    // ------------------------------------------------------------ inicio
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        val p = parentOf(tab)
+        @Suppress("DEPRECATION")
+        when { p != null -> show(p); tab != 0 -> show(0); else -> super.onBackPressed() }
+    }
+
+    /** Pide el color de la portada y, si ha cambiado, tiñe la app poco a poco. */
+    private fun followCover() {
+        val goal = MediaListenerService.coverAccent() ?: WARM
+        if (goal == accentGoal) return
+        accentGoal = goal
+        accentAnim?.cancel()
+        if (!animatePreview || !android.animation.ValueAnimator.areAnimatorsEnabled()) { applyAccent(goal); return }
+        accentAnim = android.animation.ValueAnimator.ofArgb(accent, goal).apply {
+            duration = 700
+            addUpdateListener { applyAccent(it.animatedValue as Int) }
+            start()
+        }
+    }
+
+    private fun applyAccent(c: Int) { accent = c; bar.accent = c; for (t in tints) t(c) }
+    private fun tinted(f: (Int) -> Unit) { tints.add(f); f(accent) }
+
+    // ------------------------------------------------------------ isla
 
     private fun notifGranted(): Boolean =
         getSystemService(NotificationManager::class.java)
@@ -158,71 +208,58 @@ class MainActivity : Activity() {
 
     private fun homeTab(): View {
         val col = column()
-        col.addView(header("dinamic island", null))
+        col.addView(previewCard(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-        // tarjeta principal
-        val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF2A1F63.toInt(), 0xFF0D3A4A.toInt())).apply { cornerRadius = dp(26f) }
-            setPadding(dpi(18), dpi(18), dpi(18), dpi(18))
-        }
-        val logo = ImageView(this).apply { setImageResource(R.mipmap.ic_launcher) }
-        hero.addView(logo, LinearLayout.LayoutParams(dpi(58), dpi(58)))
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dpi(22), dpi(4), dpi(22), dpi(10)) }
         val txt = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        heroTitle = text("", 17f, Color.WHITE, true)
-        statusText = text("", 12.5f, 0xFFC9C9E0.toInt(), false)
+        heroTitle = text("", 30f, Color.WHITE, false).apply { typeface = Type.bold(this@MainActivity) }
+        statusText = text("", 14f, dimCol, false).apply { setPadding(0, dpi(2), 0, 0) }
         txt.addView(heroTitle); txt.addView(statusText)
-        hero.addView(txt, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dpi(14) })
-        hero.addView(switch(Prefs.enabled(this)) { Prefs.setEnabled(this, it); refreshStatus() })
-        col.addView(hero, cardLp())
+        head.addView(txt, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = dpi(12) })
+        head.addView(switch(Prefs.enabled(this)) { Prefs.setEnabled(this, it); refreshStatus() }.apply { contentDescription = "Isla activa" })
+        col.addView(head)
 
-        // permisos
-        col.addView(section("Permisos"))
-        val perms = card()
-        perms.addView(permRow("🔔", "Acceso a notificaciones", "Para leer la canción de Spotify", notifGranted()) {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        })
-        perms.addView(permRow("📱", "Mostrar sobre otras apps", "Para dibujar la isla", Settings.canDrawOverlays(this)) {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-        })
-        perms.addView(permRow("📊", "Acceso de uso", "Para saber qué app está abierta", ModeDetector.hasUsageAccess(this)) {
-            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-        })
-        col.addView(perms, cardLp())
-
-        if (!notifGranted()) {
-            val hint = card()
-            val t = text(
-                "Si Android dice «Ajuste restringido» al dar acceso a notificaciones: abre Información de la app → menú ⋮ (arriba a la derecha) → «Permitir ajustes restringidos», y vuelve a intentarlo.",
-                13f, 0xFFFFD27A.toInt(), false,
-            ).apply { setPadding(dpi(18), dpi(14), dpi(18), dpi(6)) }
-            hint.addView(t)
-            val b = text("Abrir información de la app  ›", 14f, ACCENT2, true).apply {
-                setPadding(dpi(18), dpi(6), dpi(18), dpi(14))
-                setOnClickListener { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
+        // los permisos van arriba solo mientras falte alguno
+        val perms = listOf(
+            Perm("Acceso a notificaciones", "Para leer la canción de Spotify", notifGranted()) { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+            Perm("Mostrar sobre otras apps", "Para dibujar la isla", Settings.canDrawOverlays(this)) { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) },
+            Perm("Acceso de uso", "Para saber qué app está abierta", ModeDetector.hasUsageAccess(this)) { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
+        )
+        if (perms.any { !it.ok }) {
+            col.addView(section("Faltan permisos"))
+            for (p in perms.filter { !it.ok }) col.addView(permRow(p))
+            if (!notifGranted()) {
+                col.addView(note("Si Android dice «Ajuste restringido», abre la información de la app, toca el menú ⋮ de arriba a la derecha, elige «Permitir ajustes restringidos» y vuelve a intentarlo."))
+                col.addView(button("Abrir información de la app", false) { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }, padLp())
             }
-            hint.addView(b)
-            col.addView(hint, cardLp())
         }
 
-        // ajustes
-        col.addView(section("Ajustes"))
-        val set = card()
-        set.addView(row("🎤", "Letras sincronizadas", "Letra en tiempo real (LRCLIB)", switch(Prefs.lyrics(this)) { Prefs.setLyrics(this, it) }))
-        set.addView(row("📐", "Tamaño, posición y color", "Ajusta la isla a tu cámara", chev()).apply { setOnClickListener { show(1) } })
-        set.addView(row("🚫", "Apps excluidas", "${Prefs.excluded(this).size} apps ocultan la isla", chev()).apply { setOnClickListener { show(3) } })
-        set.addView(row("🎮", "Modos del teléfono", "Elige en qué modos se muestra", chev()).apply { setOnClickListener { show(4) } })
-        set.addView(row("🔔", "Notificaciones en la isla", "FotMob y las apps que elijas", chev()).apply { setOnClickListener { show(6) } })
-        set.addView(row("☀", "Tiempo", Prefs.wxPlace(this)?.name ?: "Elige tu ciudad o barrio", chev()).apply { setOnClickListener { show(7) } })
-        set.addView(row("♫", "Letras de una playlist", "¿Cuántas canciones tienen letra?", chev()).apply { setOnClickListener { show(2) } })
-        set.addView(row("🐾", "Pausa", "Loomy y tu día de estudio · ${Pausa.status(this).lowercase()}", chev()).apply { setOnClickListener { show(8) } })
-        set.addView(row("⏰", "Notificaciones diarias", "Horas, orden de prioridad y prueba", chev()).apply { setOnClickListener { show(9) } })
-        col.addView(set, cardLp())
+        col.addView(section("Tamaño y posición"))
+        fun live(set: (Int) -> Unit): (Int) -> Unit = { set(it); relayoutPreview(); livePreview() }
+        col.addView(slider("Ancho", 70, 150, Prefs.widthPct(this), { "$it %" }, live { Prefs.setWidthPct(this, it) }))
+        col.addView(slider("Alto", 80, 140, Prefs.heightPct(this), { "$it %" }, live { Prefs.setHeightPct(this, it) }))
+        col.addView(slider("Vertical", -20, 80, Prefs.offsetDp(this), { "${if (it > 0) "+" else ""}$it dp" }, live { Prefs.setOffsetDp(this, it) }))
+        col.addView(slider("Horizontal", -120, 120, Prefs.offsetXDp(this), { "${if (it > 0) "+" else ""}$it dp" }, live { Prefs.setOffsetXDp(this, it) }))
+        col.addView(note("Mientras mueves un control, la isla aparece también sobre tu cámara."))
+        col.addView(button("Restablecer tamaño y posición", false) { Prefs.resetGeometry(this); show(0) }, padLp())
 
-        col.addView(text("Funciona con Spotify. Letras sincronizadas de lrclib.net.", 12f, 0xFF555566.toInt(), false).apply {
-            gravity = Gravity.CENTER; setPadding(dpi(24), dpi(8), dpi(24), dpi(24))
-        })
+        col.addView(section("Aspecto"))
+        col.addView(row(0, "Color según la portada", "La isla y esta app toman el color de la canción",
+            switch(Prefs.artColor(this)) { Prefs.setArtColor(this, it); relayoutPreview(); followCover() }))
+        col.addView(row(0, "Notificación fija", "Tócala en la cortina para sacar la isla. Sin música enseña la hora",
+            switch(Prefs.persistentNotif(this)) { Prefs.setPersistentNotif(this, it); if (it) askNotifPermission(); Persistent.update(this) }))
+
+        col.addView(section("Cuándo se muestra"))
+        val n = Prefs.excluded(this).size
+        col.addView(link(R.drawable.g_excluidas, "Apps excluidas", when (n) { 0 -> "Ninguna oculta la isla"; 1 -> "1 app oculta la isla"; else -> "$n apps ocultan la isla" }, 3))
+        col.addView(link(R.drawable.g_modos, "Modos del teléfono", "Se muestra en ${Mode.entries.count { Prefs.showInMode(this, it) }} de ${Mode.entries.size} modos", 4))
+
+        if (perms.all { it.ok }) {
+            col.addView(section("Permisos"))
+            for (p in perms) col.addView(permRow(p))
+        }
         refreshStatus()
+        startPreviewLoop()
         return scroll(col)
     }
 
@@ -231,48 +268,48 @@ class MainActivity : Activity() {
         val enabled = Prefs.enabled(this)
         val missing = !notifGranted() || !Settings.canDrawOverlays(this)
         heroTitle?.text = when {
-            !enabled -> "Isla desactivada"
-            missing -> "Faltan permisos"
+            !enabled -> "Isla apagada"
+            missing -> "Isla sin permisos"
             else -> "Isla activa"
         }
         st.text = when {
-            !enabled -> "Actívala con el interruptor"
-            missing -> "Concede los permisos de abajo"
-            else -> MediaListenerService.status()?.let { "Oculta · $it" }
-                ?: if (MediaListenerService.instance == null) "Esperando al servicio…" else "Mostrándose con Spotify"
+            !enabled -> "Enciéndela con el interruptor"
+            missing -> "Concede los permisos de abajo para verla"
+            else -> MediaListenerService.status()?.let { "Oculta: ${it.replaceFirstChar { c -> c.lowercase() }}" }
+                ?: if (MediaListenerService.instance == null) "Esperando a que Android la arranque" else "Se muestra con Spotify"
         }
     }
 
-    private fun permRow(icon: String, title: String, sub: String, ok: Boolean, action: () -> Unit): View {
-        val pill = text(if (ok) "OK" else "Conceder", 11f, if (ok) green else ACCENT2, true).apply {
-            setPadding(dpi(10), dpi(4), dpi(10), dpi(4))
-            background = GradientDrawable().apply { cornerRadius = dp(10f); setColor(if (ok) 0x2646DC8C else 0x2600D4FF) }
-        }
-        return row(icon, title, sub, pill).apply { setOnClickListener { action() } }
+    private class Perm(val title: String, val sub: String, val ok: Boolean, val open: () -> Unit)
+
+    private fun permRow(p: Perm): View {
+        val end = if (p.ok) text("Concedido", 14f, dimCol, false) else pill("Conceder")
+        return row(0, p.title, p.sub, end).apply { setOnClickListener { p.open() } }
     }
 
     private fun slider(label: String, min: Int, max: Int, value: Int, fmt: (Int) -> String, set: (Int) -> Unit): View {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(18), dpi(12), dpi(18), dpi(8)) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(22), dpi(10), dpi(22), dpi(2)) }
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val v = text(fmt(value), 13f, dimCol, false)
-        top.addView(text(label, 15f, Color.WHITE, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        val v = text(fmt(value), 15f, dimCol, false).apply { fontFeatureSettings = "tnum" }
+        top.addView(text(label, 16f, Color.WHITE, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         top.addView(v)
         box.addView(top)
         val sb = SeekBar(this).apply {
-            this.max = max - min; progress = value - min
-            progressTintList = ColorStateList.valueOf(ACCENT); thumbTintList = ColorStateList.valueOf(Color.WHITE)
-            progressBackgroundTintList = ColorStateList.valueOf(0xFF44445A.toInt())
+            this.max = max - min; progress = value - min; contentDescription = label
+            setPadding(dpi(10), 0, dpi(10), 0); splitTrack = false
+            thumb = GradientDrawable().apply { shape = GradientDrawable.OVAL; setSize(dpi(22), dpi(22)); setColor(Color.WHITE) }
+            thumbOffset = dpi(11)
+            progressBackgroundTintList = ColorStateList.valueOf(0xFFB9B0A8.toInt())
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar, p: Int, u: Boolean) { v.text = fmt(p + min); if (u) set(p + min) }
                 override fun onStartTrackingTouch(s: SeekBar) {}
                 override fun onStopTrackingTouch(s: SeekBar) {}
             })
         }
-        box.addView(sb, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dpi(6) })
+        tinted { sb.progressTintList = ColorStateList.valueOf(it) }
+        box.addView(sb, LinearLayout.LayoutParams(MATCH_PARENT, dpi(48)).apply { leftMargin = -dpi(4); rightMargin = -dpi(4) })
         return box
     }
-
-    // ------------------------------------------------------------ isla
 
     private var previewIsland: IslandView? = null
     private var previewLoop: android.view.Choreographer.FrameCallback? = null
@@ -288,21 +325,32 @@ class MainActivity : Activity() {
         return b
     }
 
-    private fun islandTab(): View {
-        val col = column()
-        col.addView(header("Isla", "Tamaño, posición y color"))
+    private var relayoutPreview: () -> Unit = {}
+    private var refreshPreview: () -> Unit = {}
+    private var previewSong: String? = null
 
-        // vista previa: parte superior de un móvil con la cámara
-        val art = demoArt()
-        val px = IntArray(64 * 64).also { art.getPixels(it, 0, 64, 0, 0, 64, 64) }
-        val demoScheme = ArtColors.fromPixels(px)
-        val card = FrameLayout(this).apply {
-            minimumHeight = dpi(150)
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF3B2F6B.toInt(), 0xFF0E3D4C.toInt())).apply { cornerRadius = dp(26f) }
-            clipToOutline = true
-            setPadding(0, 0, 0, dpi(14))
+    /** La isla real aparece sobre la cámara mientras ajustas y se va al rato de soltar. */
+    private var live = false
+    private val liveOff = Runnable { endLivePreview() }
+    private fun livePreview() {
+        if (!live) { live = true; MediaListenerService.setPreview(true) }
+        ui.removeCallbacks(liveOff); ui.postDelayed(liveOff, 4000)
+    }
+    private fun endLivePreview() {
+        ui.removeCallbacks(liveOff)
+        if (live) { live = false; MediaListenerService.setPreview(false) }
+    }
+
+    /** Parte de arriba de un móvil con la cámara y la isla a tamaño real. */
+    private fun previewCard(): View {
+        var scheme = ArtColors.DEFAULT
+        val card = FrameLayout(this).apply { minimumHeight = dpi(176); setPadding(0, dpi(18), 0, dpi(24)) }
+        // el fondo se funde en negro con la app: la isla se ve recortada sobre el color de la canción
+        tinted {
+            val top = androidMix(it, Color.BLACK, 0.52f)
+            card.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, androidMix(top, Color.BLACK, 0.45f), Color.BLACK))
         }
-        val cam = View(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF050505.toInt()); setStroke(dpi(2), 0xFF222222.toInt()) } }
+        val cam = View(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF050505.toInt()); setStroke(dpi(2), 0xFF2A2725.toInt()) } }
         card.addView(cam, FrameLayout.LayoutParams(dpi(11), dpi(11), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dpi(14) })
         val isl = IslandView(this, object : IslandActions {
             override fun prev() {}
@@ -313,59 +361,35 @@ class MainActivity : Activity() {
         })
         previewIsland = isl
         card.addView(isl, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
-        fun relayoutPreview() {
+        relayoutPreview = {
             val sw = Prefs.widthPct(this) / 100f; val sh = Prefs.heightPct(this) / 100f
             isl.applyScale(sw, sh)
-            isl.setScheme(if (Prefs.artColor(this)) demoScheme else ArtColors.DEFAULT)
+            isl.setScheme(if (Prefs.artColor(this)) scheme else ArtColors.DEFAULT)
             val h = (dp(34f) * sh).toInt()
             val lp = isl.layoutParams as FrameLayout.LayoutParams
             lp.topMargin = (dpi(14) + dpi(11) / 2 - h / 2 + dpi(Prefs.offsetDp(this))).coerceAtLeast(0)
             isl.layoutParams = lp
             isl.translationX = dp(Prefs.offsetXDp(this).toFloat())
         }
-        isl.render(IslandState("Vista previa", "dinamic island", art, true, 0, IslandController.DEMO_LEN, demoLyrics))
-        relayoutPreview()
-        col.addView(card, cardLp())
-        col.addView(text(
-            if (MediaListenerService.instance != null && Settings.canDrawOverlays(this))
-                "Toca la isla para verla expandida. Mientras estés aquí también aparece sobre tu cámara para que la ajustes."
-            else "Toca la isla para verla expandida. Concede los permisos en Inicio para verla también sobre la cámara.",
-            12.5f, dimCol, false,
-        ).apply { setPadding(dpi(24), 0, dpi(24), dpi(12)) })
-
-        col.addView(section("Tamaño"))
-        val size = card()
-        size.addView(slider("Ancho", 70, 150, Prefs.widthPct(this), { "$it %" }) { Prefs.setWidthPct(this, it); relayoutPreview() })
-        size.addView(slider("Alto", 80, 140, Prefs.heightPct(this), { "$it %" }) { Prefs.setHeightPct(this, it); relayoutPreview() })
-        col.addView(size, cardLp())
-
-        col.addView(section("Posición"))
-        val pos = card()
-        pos.addView(slider("Vertical", -20, 80, Prefs.offsetDp(this), { "${if (it > 0) "+" else ""}$it dp" }) { Prefs.setOffsetDp(this, it); relayoutPreview() })
-        pos.addView(slider("Horizontal", -120, 120, Prefs.offsetXDp(this), { "${if (it > 0) "+" else ""}$it dp" }) { Prefs.setOffsetXDp(this, it); relayoutPreview() })
-        col.addView(pos, cardLp())
-
-        col.addView(section("Color"))
-        val color = card()
-        color.addView(row("🎨", "Color según la portada", "La isla toma el color principal de la foto de la canción",
-            switch(Prefs.artColor(this)) { Prefs.setArtColor(this, it); relayoutPreview() }))
-        col.addView(color, cardLp())
-
-        col.addView(section("Acceso rápido"))
-        val quick = card()
-        quick.addView(row("📌", "Notificación fija", "Tócala en la cortina y aparece la isla sin abrir la app. Sin música enseña la hora; al tocarla, el día y el tiempo",
-            switch(Prefs.persistentNotif(this)) { Prefs.setPersistentNotif(this, it); if (it) askNotifPermission(); Persistent.update(this) }))
-        col.addView(quick, cardLp())
-
-        col.addView(text("Restablecer tamaño y posición", 14f, ACCENT2, true).apply {
-            gravity = Gravity.CENTER; setPadding(dpi(24), dpi(10), dpi(24), dpi(24))
-            setOnClickListener { Prefs.resetGeometry(this@MainActivity); show(1) }
-        })
-
-        MediaListenerService.setPreview(true)
-        startPreviewLoop()
-        return scroll(col)
+        previewSong = null
+        refreshPreview = {
+            val song = MediaListenerService.song()
+            if (previewSong == null || song?.first != previewSong) {
+                previewSong = song?.first ?: ""
+                val art = song?.third ?: demoArt()
+                val small = android.graphics.Bitmap.createScaledBitmap(art.copy(android.graphics.Bitmap.Config.ARGB_8888, false), 32, 32, true)
+                scheme = ArtColors.fromPixels(IntArray(32 * 32).also { small.getPixels(it, 0, 32, 0, 0, 32, 32) })
+                isl.render(if (song == null) IslandState("Vista previa", "dinamic island", art, true, 0, IslandController.DEMO_LEN, demoLyrics)
+                    else IslandState(song.first, song.second, art, true, 0, IslandController.DEMO_LEN, null))
+                relayoutPreview()
+            }
+        }
+        refreshPreview()
+        card.addView(text("Toca la isla para abrirla", 14f, 0xFFE4DFDA.toInt(), false), FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        return card
     }
+
+    private fun androidMix(a: Int, b: Int, t: Float) = android.animation.ArgbEvaluator().evaluate(t, a, b) as Int
 
     private fun startPreviewLoop() {
         if (!animatePreview) return
@@ -383,6 +407,7 @@ class MainActivity : Activity() {
         previewLoop?.let { android.view.Choreographer.getInstance().removeFrameCallback(it) }
         previewLoop = null
         previewIsland = null
+        refreshPreview = {}; relayoutPreview = {}
     }
 
     // ------------------------------------------------------------ letras de playlists
@@ -404,65 +429,77 @@ class MainActivity : Activity() {
         val chips = ArrayList<TextView>()
     }
 
-    private fun button(label: String, primary: Boolean, click: () -> Unit) = text(label, 14.5f, if (primary) Color.WHITE else ACCENT2, true).apply {
-        gravity = Gravity.CENTER
-        setPadding(dpi(18), dpi(12), dpi(18), dpi(12))
-        background = GradientDrawable().apply {
-            cornerRadius = dp(22f)
-            if (primary) setColor(ACCENT) else { setColor(0x1A00D4FF); }
-        }
+    private fun button(label: String, primary: Boolean, click: () -> Unit) = text(label, 16f, if (primary) Color.BLACK else Color.WHITE, true).apply {
+        gravity = Gravity.CENTER; minHeight = dpi(50); isFocusable = true
+        setPadding(dpi(20), dpi(12), dpi(20), dpi(12))
+        val shape = GradientDrawable().apply { cornerRadius = dp(16f); setColor(surface) }
+        background = shape; foreground = ripple(16f)
+        if (primary) tinted { shape.setColor(it) }
         setOnClickListener { click() }
+    }
+
+    /** Etiqueta con forma de botón al final de una fila. */
+    private fun pill(label: String) = text(label, 15f, Color.WHITE, true).apply {
+        setPadding(dpi(14), dpi(8), dpi(14), dpi(8))
+        background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(surface) }
+    }
+
+    private fun field(h: String) = EditText(this).apply {
+        hint = h; contentDescription = h; setHintTextColor(dimCol); setTextColor(Color.WHITE)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); isSingleLine = true; typeface = Type.regular(this@MainActivity)
+        minHeight = dpi(50)
+        background = GradientDrawable().apply { cornerRadius = dp(16f); setColor(surface); setStroke(dpi(1), 0xFF7A726C.toInt()) }
+        setPadding(dpi(16), dpi(12), dpi(16), dpi(12))
     }
 
     private fun lyricsTab(): View {
         val col = column()
-        col.addView(header("Letras", "Mira cuántas canciones de una playlist tienen letra en la isla."))
+        col.addView(header("Música", "La isla sigue la canción de Spotify y su letra, línea a línea."))
+
+        col.addView(row(0, "Letras sincronizadas", "Las busca en lrclib.net y las guarda en el móvil. Tienes ${LyricsStore.count(this)} guardadas",
+            switch(Prefs.lyrics(this)) { Prefs.setLyrics(this, it) }))
 
         // ---- analizar
+        col.addView(section("Letras de una playlist"))
         val ana = card()
-        val pad = dpi(18)
-        val input = EditText(this).apply {
-            hint = "Pega el enlace de la playlist"; setHintTextColor(0xFF666677.toInt()); setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); isSingleLine = true
-            background = GradientDrawable().apply { cornerRadius = dp(14f); setColor(chipCol) }
-            setPadding(dpi(14), dpi(12), dpi(14), dpi(12))
+        val pad = dpi(22)
+        val input = field("Enlace de la playlist").apply {
             setText(pendingLink ?: PlaylistAnalyzer.job?.link ?: "")
         }
-        ana.addView(input, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(pad, pad, pad, dpi(10)) })
-        ana.addView(button("Analizar", true) {
+        ana.addView(input, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(pad, dpi(6), pad, dpi(10)) })
+        ana.addView(button("Ver qué canciones tienen letra", true) {
             val l = input.text.toString().trim()
             if (l.isBlank()) Toast.makeText(this, "Pega primero un enlace", Toast.LENGTH_SHORT).show()
             else { PlaylistAnalyzer.start(this, l); updateResults() }
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(pad, 0, pad, dpi(8)) })
-        ana.addView(text("También puedes ir a Spotify → playlist → Compartir → dinamic island.", 12f, dimCol, false).apply {
-            setPadding(pad, dpi(2), pad, pad)
+        ana.addView(text("También puedes abrir la playlist en Spotify, tocar Compartir y elegir dinamic island.", 14f, dimCol, false).apply {
+            setPadding(pad, dpi(4), pad, dpi(4))
         })
         col.addView(ana, cardLp())
 
         // ---- resultados
-        val box = card().apply { setPadding(pad, pad, pad, pad); visibility = View.GONE }
-        val title = text("", 18f, Color.WHITE, true)
-        val sub = text("", 12.5f, dimCol, false)
+        val box = card().apply { setPadding(pad, dpi(16), pad, 0); visibility = View.GONE }
+        val title = text("", 20f, Color.WHITE, true)
+        val sub = text("", 14f, dimCol, false)
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            progressTintList = ColorStateList.valueOf(ACCENT2); progressBackgroundTintList = ColorStateList.valueOf(0xFF33334A.toInt())
+            progressBackgroundTintList = ColorStateList.valueOf(0xFFB9B0A8.toInt())
         }
+        tinted { bar.progressTintList = ColorStateList.valueOf(it) }
         box.addView(title); box.addView(sub)
         box.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dpi(8) })
         val statsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val stats = listOf(green to "Sincronizada", 0xFFFFD27A.toInt() to "Sin tiempos", red to "Sin letra").mapIndexed { i, (c, label) ->
+        val stats = listOf(green to "Sincronizada", yellow to "Sin tiempos", red to "Sin letra").mapIndexed { i, (c, label) ->
             val tile = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                background = GradientDrawable().apply { cornerRadius = dp(16f); setColor(chipCol) }
-                setPadding(dpi(6), dpi(12), dpi(6), dpi(12))
+                orientation = LinearLayout.VERTICAL
             }
-            val num = text("0", 24f, c, true).apply { gravity = Gravity.CENTER }
+            val num = text("0", 34f, c, true)
             tile.addView(num)
-            tile.addView(text(label, 11.5f, dimCol, false).apply { gravity = Gravity.CENTER })
+            tile.addView(text(label, 14f, dimCol, false))
             statsRow.addView(tile, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) leftMargin = dpi(8) })
             num
         }
         box.addView(statsRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dpi(14) })
-        val note = text("", 12f, 0xFFFFD27A.toInt(), false).apply { setPadding(0, dpi(12), 0, 0) }
+        val note = text("", 14f, yellow, false).apply { setPadding(0, dpi(12), 0, 0) }
         box.addView(note)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         box.addView(list, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dpi(10) })
@@ -476,8 +513,6 @@ class MainActivity : Activity() {
             col.addView(section("Tus playlists"))
             col.addView(myPlaylistsCard(), cardLp())
         }
-        col.addView(text("Las letras sincronizadas encontradas se guardan en el móvil (${LyricsStore.count(this)} guardadas) para que la isla las muestre al instante, incluso sin conexión.",
-            12f, 0xFF555566.toInt(), false).apply { setPadding(dpi(24), dpi(4), dpi(24), dpi(24)) })
 
         PlaylistAnalyzer.listener = { updateResults() }
         updateResults()
@@ -487,12 +522,12 @@ class MainActivity : Activity() {
 
     private fun accountCard(): View {
         val c = card()
-        val pad = dpi(18)
-        fun para(s: String, color: Int = 0xFFC9C9E0.toInt(), size: Float = 13.5f) =
+        val pad = dpi(22)
+        fun para(s: String, color: Int = 0xFFE4DFDA.toInt(), size: Float = 15f) =
             text(s, size, color, false).apply { setPadding(pad, dpi(6), pad, dpi(6)); setLineSpacing(0f, 1.15f) }
         when {
             Spotify.clientId(this).isBlank() -> {
-                c.addView(para("Con tu cuenta, la app lee tus playlists (y las colaborativas) por la API oficial de Spotify. Las playlists de otras personas se leen por la página pública.", dimCol, 12.5f).apply { setPadding(pad, pad, pad, dpi(6)) })
+                c.addView(para("Con tu cuenta, la app lee tus playlists (y las colaborativas) por la API oficial de Spotify. Las playlists de otras personas se leen por la página pública.", dimCol, 14f).apply { setPadding(pad, dpi(4), pad, dpi(6)) })
                 c.addView(para("1. Abre developer.spotify.com/dashboard en el navegador e inicia sesión con tu cuenta de Spotify Premium.\n" +
                     "2. Pulsa «Create app». Pon cualquier nombre y descripción.\n" +
                     "3. En «Redirect URIs» añade exactamente:\n    ${Spotify.REDIRECT}\n" +
@@ -506,12 +541,7 @@ class MainActivity : Activity() {
                 c.addView(button("Abrir el panel de Spotify", false) {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://developer.spotify.com/dashboard")))
                 }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(pad, 0, pad, dpi(10)) })
-                val id = EditText(this).apply {
-                    hint = "Client ID"; setHintTextColor(0xFF666677.toInt()); setTextColor(Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); isSingleLine = true
-                    background = GradientDrawable().apply { cornerRadius = dp(14f); setColor(chipCol) }
-                    setPadding(dpi(14), dpi(12), dpi(14), dpi(12))
-                }
+                val id = field("Client ID")
                 c.addView(id, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(pad, 0, pad, dpi(10)) })
                 c.addView(button("Guardar Client ID", true) {
                     val v = id.text.toString().trim()
@@ -520,7 +550,7 @@ class MainActivity : Activity() {
                 }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(pad, 0, pad, pad) })
             }
             !Spotify.isConnected(this) -> {
-                c.addView(para("Client ID guardado. Ahora conecta tu cuenta: se abrirá Spotify en el navegador para que des permiso.").apply { setPadding(pad, pad, pad, dpi(10)) })
+                c.addView(para("Client ID guardado. Ahora conecta tu cuenta: se abrirá Spotify en el navegador para que des permiso.").apply { setPadding(pad, dpi(4), pad, dpi(10)) })
                 c.addView(button("Conectar con Spotify", true) {
                     Spotify.login(this) { err ->
                         if (err != null) Toast.makeText(this, err, Toast.LENGTH_LONG).show()
@@ -528,15 +558,11 @@ class MainActivity : Activity() {
                         if (tab == 2) show(2)
                     }
                 }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(pad, 0, pad, dpi(8)) })
-                c.addView(text("Cambiar Client ID", 13f, dimCol, true).apply {
-                    gravity = Gravity.CENTER; setPadding(pad, dpi(8), pad, pad)
-                    setOnClickListener { Spotify.setClientId(this@MainActivity, ""); show(2) }
-                })
+                c.addView(button("Cambiar Client ID", false) { Spotify.setClientId(this, ""); show(2) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(pad, 0, pad, 0) })
             }
             else -> {
-                c.addView(row("🟢", "Conectado", Spotify.userName(this) ?: "Cuenta de Spotify",
-                    text("Desconectar", 13f, red, true).apply {
-                        setPadding(dpi(10), dpi(6), dpi(10), dpi(6))
+                c.addView(row(0, "Conectado", Spotify.userName(this) ?: "Cuenta de Spotify",
+                    pill("Desconectar").apply {
                         setOnClickListener { Spotify.disconnect(this@MainActivity); show(2) }
                     }))
             }
@@ -546,19 +572,19 @@ class MainActivity : Activity() {
 
     private fun myPlaylistsCard(): View {
         val c = card()
-        val loading = text("Cargando…", 13f, dimCol, false).apply { setPadding(dpi(18), dpi(14), dpi(18), dpi(14)) }
+        val loading = note("Cargando tus playlists…")
         c.addView(loading)
         Thread {
             val res = runCatching { Spotify.myPlaylists(this) }
             runOnUiThread {
                 c.removeAllViews()
                 res.onSuccess { list ->
-                    if (list.isEmpty()) c.addView(text("No tienes playlists propias.", 13f, dimCol, false).apply { setPadding(dpi(18), dpi(14), dpi(18), dpi(14)) })
-                    for (p in list) c.addView(row("♫", p.name, "${p.total} canciones", chev()).apply {
+                    if (list.isEmpty()) c.addView(note("Esta cuenta no tiene playlists propias. Pega arriba el enlace de cualquier otra."))
+                    for (p in list) c.addView(row(0, p.name, "${p.total} canciones", chev()).apply {
                         setOnClickListener { PlaylistAnalyzer.start(this@MainActivity, "spotify:playlist:${p.id}"); updateResults() }
                     })
                 }.onFailure { e ->
-                    c.addView(text(e.message ?: "Error", 13f, red, false).apply { setPadding(dpi(18), dpi(14), dpi(18), dpi(14)) })
+                    c.addView(note("No se pudieron leer tus playlists: ${e.message ?: "error desconocido"}. Vuelve a abrir esta pestaña para reintentarlo.").apply { setTextColor(red) })
                 }
             }
         }.start()
@@ -589,8 +615,8 @@ class MainActivity : Activity() {
             !j.finished -> "Buscando letras… $done de $total"
             else -> "$synced de $total canciones tienen letra sincronizada (${if (total > 0) synced * 100 / total else 0} %)"
         } + when (j.source) {
-            PlaylistAnalyzer.Source.API -> " · API oficial"
-            PlaylistAnalyzer.Source.EMBED -> " · página pública"
+            PlaylistAnalyzer.Source.API -> ". Leído con la API oficial"
+            PlaylistAnalyzer.Source.EMBED -> ". Leído de la página pública"
             null -> ""
         }
         ui.bar.visibility = if (j.finished) View.GONE else View.VISIBLE
@@ -608,10 +634,10 @@ class MainActivity : Activity() {
             for (r in j.rows) {
                 val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dpi(8), 0, dpi(8)) }
                 val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                tx.addView(text(r.track.title, 14f, Color.WHITE, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-                tx.addView(text(r.track.artists, 12f, dimCol, false).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                tx.addView(text(r.track.title, 16f, Color.WHITE, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                tx.addView(text(r.track.artists, 14f, dimCol, false).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
                 line.addView(tx, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = dpi(8) })
-                val chip = text("…", 11f, dimCol, true).apply { setPadding(dpi(9), dpi(4), dpi(9), dpi(4)) }
+                val chip = text("…", 14f, dimCol, false)
                 line.addView(chip)
                 ui.list.addView(line)
                 ui.chips.add(chip)
@@ -619,92 +645,103 @@ class MainActivity : Activity() {
         }
         j.rows.forEachIndexed { i, r ->
             val chip = ui.chips.getOrNull(i) ?: return@forEachIndexed
-            val (label, fg, bgc) = when (r.kind) {
-                LyricsKind.SYNCED -> Triple("Sincronizada", green, 0x2646DC8C)
-                LyricsKind.PLAIN -> Triple("Sin tiempos", 0xFFFFD27A.toInt(), 0x26FFD27A)
-                LyricsKind.NONE -> Triple("Sin letra", red, 0x26FF506E)
-                LyricsKind.ERROR -> Triple("Error", red, 0x26FF506E)
-                null -> Triple("…", dimCol, 0x14FFFFFF)
+            val (label, fg) = when (r.kind) {
+                LyricsKind.SYNCED -> ("Sincronizada" to green)
+                LyricsKind.PLAIN -> ("Sin tiempos" to yellow)
+                LyricsKind.NONE -> ("Sin letra" to red)
+                LyricsKind.ERROR -> ("Error" to red)
+                null -> ("…" to dimCol)
             }
             if (chip.text != label) {
                 chip.text = label; chip.setTextColor(fg)
-                chip.background = GradientDrawable().apply { cornerRadius = dp(10f); setColor(bgc) }
             }
         }
     }
 
-    // ------------------------------------------------------------ apps
+    // ------------------------------------------------------------ avisos
 
     private data class AppItem(val label: String, val pkg: String, val icon: Drawable?)
 
     private fun appsTab(): View = appListScreen(
-        "Apps excluidas", "Cuando una de estas apps esté abierta, la isla se oculta.", back = null,
+        "Apps excluidas", "Mientras una de estas apps esté abierta, la isla se oculta.", back = 0,
         isOn = { it in Prefs.excluded(this) }, setOn = { p, on -> Prefs.setExcluded(this, p, on) }, extra = { null },
     )
 
-    private fun notifScreen(): View {
-        val top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val c = card()
-        c.addView(row("🔔", "Notificaciones en la isla", "La isla se convierte en la notificación unos segundos",
-            switch(Prefs.notifEnabled(this)) { Prefs.setNotifEnabled(this, it) }))
-        c.addView(row("🌐", "Todas las apps", "Sale cualquier notificación, no solo las de la lista",
-            switch(Prefs.notifAll(this)) { Prefs.setNotifAll(this, it); ui.post { show(6) } }))
-        c.addView(row("🫧", "Solo en la isla", "Quita la notificación de Android (aviso emergente y barra) en cuanto sale en la isla",
-            switch(Prefs.notifOnlyIsland(this)) { Prefs.setNotifOnlyIsland(this, it) }))
-        c.addView(row("🌙", "Silencio con música", "Con «No molestar» y música sonando no sale ninguna notificación: ni en la isla ni en Android (sin avisos emergentes ni sonidos; siguen en la barra)",
-            switch(Prefs.quietMusic(this)) { Prefs.setQuietMusic(this, it); MediaListenerService.quietSync() }))
-        c.addView(row("⚪", "Transición con bolita", "Con música: se cierra a una bolita, cambia de color, muestra la notificación 3 s y vuelve a la música",
-            switch(Prefs.notifBall(this)) { Prefs.setNotifBall(this, it) }))
-        c.addView(slider("Velocidad de la bolita", 40, 200, Prefs.ballSpeed(this), { v ->
-            when { v < 80 -> "Lenta · $v %"; v > 130 -> "Rápida · $v %"; else -> "Normal · $v %" }
-        }) { Prefs.setBallSpeed(this, it) })
-        c.addView(row("✨", "Probar", "Muestra una notificación de ejemplo", chev()).apply {
-            setOnClickListener {
-                val ok = Settings.canDrawOverlays(this@MainActivity) &&
-                    MediaListenerService.testNotification(android.graphics.BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher) ?: iconBitmap())
-                if (!ok) Toast.makeText(this@MainActivity, "Concede antes los permisos de Inicio", Toast.LENGTH_LONG).show()
-            }
-        })
-        top.addView(c, cardLp())
+    private fun needPermissions() = Toast.makeText(this, "Antes concede los permisos en la pestaña Isla", Toast.LENGTH_LONG).show()
 
-        top.addView(section("FotMob"))
-        val f = card()
-        f.addView(row("⚽", "Diseño propio de FotMob", "Goles con escudos y marcador, rojas, penaltis fallados, inicio y descanso",
+    private fun alertsTab(): View {
+        val col = column()
+        col.addView(header("Avisos", "La isla se convierte en la notificación unos segundos y vuelve a la música."))
+
+        col.addView(row(0, "Notificaciones en la isla", null, switch(Prefs.notifEnabled(this)) { Prefs.setNotifEnabled(this, it) }))
+        val apps = if (Prefs.notifAll(this)) "Todas" + Prefs.notifMuted(this).size.let { if (it > 0) " menos $it" else "" }
+            else Prefs.notifApps(this).size.let { if (it == 0) "Ninguna elegida" else if (it == 1) "1 elegida" else "$it elegidas" }
+        col.addView(row(0, "Apps que salen", apps, chev()).apply { setOnClickListener { show(10) } })
+        col.addView(row(0, "Solo en la isla", "La quita de la barra de Android en cuanto sale aquí. No afecta a llamadas, alarmas ni avisos fijos",
+            switch(Prefs.notifOnlyIsland(this)) { Prefs.setNotifOnlyIsland(this, it) }))
+        col.addView(row(0, "Silencio con música", "Con «No molestar» y música sonando no salta ningún aviso, ni en la isla ni en Android. Quedan en la barra",
+            switch(Prefs.quietMusic(this)) { Prefs.setQuietMusic(this, it); MediaListenerService.quietSync() }))
+        col.addView(row(0, "Transición con bolita", "Con música, la isla se encoge a una bolita antes de enseñar el aviso",
+            switch(Prefs.notifBall(this)) { Prefs.setNotifBall(this, it) }))
+        col.addView(slider("Velocidad de la bolita", 40, 200, Prefs.ballSpeed(this), { v ->
+            when { v < 80 -> "Lenta, $v %"; v > 130 -> "Rápida, $v %"; else -> "Normal, $v %" }
+        }) { Prefs.setBallSpeed(this, it) })
+        col.addView(button("Enviar un aviso de prueba", true) {
+            val ok = Settings.canDrawOverlays(this) &&
+                MediaListenerService.testNotification(android.graphics.BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher) ?: iconBitmap())
+            if (!ok) needPermissions()
+        }, padLp())
+
+        col.addView(section("Cada día"))
+        col.addView(row(R.drawable.g_tiempo, "Tiempo de la mañana", if (Daily.enabled(this, Daily.WX)) "Al desbloquear a partir de esta hora" else "Apagado. Se enciende en la pestaña Tiempo", timeChip(Prefs.wxAt(this))).apply {
+            setOnClickListener { pickTime(Prefs.wxAt(this@MainActivity)) { setWxTime(it); show(6) } }
+        })
+        col.addView(row(R.drawable.g_libro, "Día de estudio", if (Daily.enabled(this, Daily.STUDY)) (if (Prefs.pausaNextDay(this)) "Pregunta por el día siguiente" else "Pregunta por ese mismo día") else "Apagado. Se enciende en Pausa", timeChip(Prefs.pausaAt(this))).apply {
+            setOnClickListener { pickTime(Prefs.pausaAt(this@MainActivity)) { setStudyTime(it); show(6) } }
+        })
+        col.addView(link(R.drawable.g_reloj, "Orden, prueba y registro", "Cuál sale primero y qué ha pasado con cada uno", 9))
+        col.addView(link(R.drawable.g_loomy, "Pausa", "Loomy y tu día de estudio. ${Pausa.status(this)}", 8))
+
+        col.addView(section("FotMob"))
+        col.addView(row(0, "Diseño propio de FotMob", "Goles con escudos y marcador, rojas, penaltis fallados, inicio y descanso",
             switch(Prefs.fotStyle(this)) { Prefs.setFotStyle(this, it) }))
-        val tests = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dpi(12), dpi(4), dpi(12), dpi(12)) }
+        col.addView(note("Toca una jugada para verla en la isla:"))
+        val tests = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dpi(22), dpi(4), dpi(22), dpi(8)) }
         for ((label, kind) in listOf("Gol" to FotKind.GOAL, "Roja" to FotKind.RED_CARD, "Penalti" to FotKind.PENALTY_MISSED,
             "Descanso" to FotKind.HALF_TIME, "Inicio" to FotKind.KICK_OFF)) {
-            tests.addView(text(label, 12.5f, ACCENT2, true).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, dpi(9), 0, dpi(9))
-                background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(0x1A00D4FF) }
+            tests.addView(pill(label).apply {
+                gravity = Gravity.CENTER; minHeight = dpi(48); foreground = ripple(12f)
                 setOnClickListener {
                     val ok = Settings.canDrawOverlays(this@MainActivity) && MediaListenerService.testFotmob(this@MainActivity, kind)
-                    if (!ok) Toast.makeText(this@MainActivity, "Concede antes los permisos de Inicio", Toast.LENGTH_LONG).show()
+                    if (!ok) needPermissions()
                 }
-            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dpi(3); rightMargin = dpi(3) })
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = dpi(8) })
         }
-        f.addView(text("Probar:", 12.5f, dimCol, false).apply { setPadding(dpi(16), dpi(2), 0, 0) })
-        f.addView(tests)
-        f.addView(row("📋", "Últimas notificaciones de FotMob", "Tal como llegan. Si alguna no sale bien, cópialas y mándamelas", chev()).apply {
-            setOnClickListener { showFotLog() }
-        })
-        top.addView(f, cardLp())
-        top.addView(text("«Solo en la isla» borra la notificación de la barra: la verás solo en la isla y al tocarla se abre igual. " +
-            "No se quitan las fijas, las llamadas, las alarmas ni las que llegan con la pantalla apagada o con la isla oculta por un modo. " +
-            "Desliza la isla a un lado para quitarla; vuelve cuando abras esta app.", 12.5f, dimCol, false).apply {
-            setPadding(dpi(22), dpi(2), dpi(22), dpi(6))
-        })
+        col.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(tests) })
+        col.addView(row(0, "Últimas notificaciones de FotMob", "Tal como llegan. Si una sale mal, cópialas y mándamelas", chev()).apply { setOnClickListener { showFotLog() } })
+
+        col.addView(section("Qué se queda en Android"))
+        col.addView(note("Los avisos que llegan con la pantalla apagada o con la isla oculta por un modo no salen aquí. Desliza la isla a un lado para quitarla: vuelve cuando abras esta app."))
+        return scroll(col)
+    }
+
+    private fun setWxTime(min: Int) {
+        Prefs.setWxAt(this, min); Prefs.sp(this).edit().remove("wx_job_at").apply()
+        Morning.schedulePrefetch(this); MediaListenerService.rescheduleDaily()
+    }
+
+    private fun setStudyTime(min: Int) { Prefs.setPausaAt(this, min); Prefs.setPausaSnooze(this, 0L); MediaListenerService.rescheduleDaily() }
+
+    private fun notifAppsScreen(): View {
         val all = Prefs.notifAll(this)
-        top.addView(section(if (all) "Apps que NO salen en la isla" else "Apps que salen en la isla"))
+        val top = row(0, "Todas las apps", if (all) "Abajo, las que no quieres ver" else "Abajo, las que quieres ver",
+            switch(all) { Prefs.setNotifAll(this, it); ui.post { show(10) } })
         return if (all) appListScreen(
-            "Notificaciones", "Salen las de todas las apps. Marca las que no quieras ver en la isla.", back = 0,
-            isOn = { it in Prefs.notifMuted(this) }, setOn = { p, on -> Prefs.setNotifMuted(this, p, on) }, extra = { null },
-            backLabel = "Inicio", top = top,
+            "Apps que salen", "Salen todas menos las que enciendas en esta lista.", back = 6,
+            isOn = { it in Prefs.notifMuted(this) }, setOn = { p, on -> Prefs.setNotifMuted(this, p, on) }, extra = { null }, top = top,
         ) else appListScreen(
-            "Notificaciones", "Las notificaciones de estas apps aparecen en la isla. No salen las fijas (como el marcador en directo).", back = 0,
-            isOn = { it in Prefs.notifApps(this) }, setOn = { p, on -> Prefs.setNotifApp(this, p, on) }, extra = { null },
-            backLabel = "Inicio", top = top,
+            "Apps que salen", "Solo salen las que enciendas. Los avisos fijos, como el marcador en directo, no.", back = 6,
+            isOn = { it in Prefs.notifApps(this) }, setOn = { p, on -> Prefs.setNotifApp(this, p, on) }, extra = { null }, top = top,
         )
     }
 
@@ -715,7 +752,7 @@ class MainActivity : Activity() {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val ev = FotmobParser.parse(o.optString("t"), o.optString("x") + "\n" + o.optString("e")) { _, _ -> null }
-            sb.append("— ").append(fmt.format(java.util.Date(o.optLong("at")))).append(" · ").append(ev?.kind?.name ?: "sin reconocer").append('\n')
+            sb.append(fmt.format(java.util.Date(o.optLong("at")))).append(" · ").append(ev?.kind?.name ?: "sin reconocer").append('\n')
             sb.append("Título: ").append(o.optString("t")).append('\n')
             sb.append("Texto: ").append(o.optString("x")).append('\n')
             if (o.optString("e").isNotBlank()) sb.append("Extra: ").append(o.optString("e")).append('\n')
@@ -749,16 +786,12 @@ class MainActivity : Activity() {
     private fun weatherTab(): View {
         val col = column()
         val place = Prefs.wxPlace(this)
-        col.addView(header("Tiempo", place?.let { listOf(it.name, it.detail).filter { s -> s.isNotBlank() }.joinToString(" · ") } ?: "Elige tu ciudad o barrio"))
+        col.addView(header("Tiempo", place?.let { listOf(it.name, it.detail).filter { s -> s.isNotBlank() }.joinToString(", ") } ?: "Elige tu ciudad o tu barrio"))
 
         // buscador
         val box = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val search = EditText(this).apply {
-            hint = "🔍  Ciudad o barrio (p. ej. Chamberí)"; setHintTextColor(0xFF666677.toInt()); setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); isSingleLine = true
+        val search = field("Ciudad o barrio").apply {
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
-            background = GradientDrawable().apply { cornerRadius = dp(16f); setColor(cardCol) }
-            setPadding(dpi(16), dpi(12), dpi(16), dpi(12))
         }
         fun doSearch() {
             val q = search.text.toString().trim()
@@ -771,24 +804,24 @@ class MainActivity : Activity() {
                 ui.post {
                     wxSearching = false
                     wxResults = r.getOrNull() ?: emptyList()
-                    if (r.isFailure) wxError = "No se pudo buscar. ¿Hay conexión?"
+                    if (r.isFailure) wxError = "No se pudo buscar. Revisa la conexión y vuelve a intentarlo."
                     if (tab == 7) show(7)
                 }
             }.start()
         }
         search.setOnEditorActionListener { _, _, _ -> doSearch(); true }
         box.addView(search, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        box.addView(button("Buscar", true) { doSearch() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dpi(8) })
-        col.addView(box, cardLp())
+        box.addView(button("Buscar", false) { doSearch() }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { leftMargin = dpi(8) })
+        col.addView(box, padLp())
 
         // resultados
         val results = wxResults
-        if (wxSearching) col.addView(text("Buscando…", 13f, dimCol, false).apply { setPadding(dpi(24), dpi(4), dpi(24), dpi(8)) })
+        if (wxSearching) col.addView(note("Buscando…"))
         if (results != null) {
             val c = card()
-            if (results.isEmpty()) c.addView(text(wxError ?: "No se ha encontrado ningún lugar con ese nombre.", 13.5f, dimCol, false).apply { setPadding(dpi(18), dpi(14), dpi(18), dpi(14)) })
+            if (results.isEmpty()) c.addView(note(wxError ?: "Ningún lugar se llama así. Prueba con el municipio."))
             for (p in results) {
-                c.addView(row("📍", p.name, p.detail.ifBlank { null }, chev()).apply {
+                c.addView(row(R.drawable.g_lugar, p.name, p.detail.ifBlank { null }, chev()).apply {
                     setOnClickListener {
                         Prefs.setWxPlace(this@MainActivity, p)
                         Morning.schedulePrefetch(this@MainActivity)
@@ -797,9 +830,7 @@ class MainActivity : Activity() {
                     }
                 })
             }
-            c.addView(text("Cancelar", 13.5f, ACCENT2, true).apply {
-                setPadding(dpi(18), dpi(10), dpi(18), dpi(14)); setOnClickListener { wxResults = null; show(7) }
-            })
+            c.addView(button("Cancelar la búsqueda", false) { wxResults = null; show(7) }, padLp())
             col.addView(c, cardLp())
         }
 
@@ -807,35 +838,33 @@ class MainActivity : Activity() {
             val f = wxForecast ?: Weather.cached(this, place)?.also { wxForecast = it }
             if (f == null && !wxLoading && wxError == null) loadWeather(force = false)
             if (f != null) col.addView(forecastCard(f), cardLp())
-            else col.addView(text(if (wxError != null && results == null) wxError!! else "Cargando el tiempo…", 13.5f, dimCol, false).apply { setPadding(dpi(24), dpi(16), dpi(24), dpi(16)) })
-            if (f != null && wxError != null) col.addView(text("Sin conexión: es la última previsión guardada.", 12f, 0xFFFFD27A.toInt(), false).apply { setPadding(dpi(24), 0, dpi(24), dpi(6)) })
+            else col.addView(note(if (wxError != null && results == null) wxError!! else "Cargando la previsión…"))
+            if (f != null && wxError != null) col.addView(note("Sin conexión. Esta es la última previsión guardada.").apply { setTextColor(yellow) })
 
             val acts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             acts.addView(button("Mostrar en la isla", true) {
                 if (!Settings.canDrawOverlays(this) || MediaListenerService.instance == null) {
-                    Toast.makeText(this, "Concede antes los permisos de Inicio", Toast.LENGTH_LONG).show()
+                    needPermissions()
                 } else MediaListenerService.showWeather(this) { ok, why ->
                     if (!ok) Toast.makeText(this, "No se pudo mostrar: ${why ?: "motivo desconocido"}", Toast.LENGTH_LONG).show()
                 }
             }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = dpi(6) })
             acts.addView(button("Actualizar", false) { loadWeather(force = true) }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dpi(6) })
-            col.addView(acts, cardLp())
+            col.addView(acts, padLp())
         } else if (results == null && !wxSearching) {
-            col.addView(text("Busca tu ciudad o tu barrio y elige el resultado. Cada mañana, la primera vez que desbloquees el móvil a partir de las ${Daily.fmt(Prefs.wxAt(this))}, la isla te dirá qué tiempo va a hacer.",
-                13.5f, dimCol, false).apply { setPadding(dpi(24), dpi(8), dpi(24), dpi(8)) })
+            col.addView(note("Busca tu ciudad o tu barrio y elige el resultado. Cada mañana, la primera vez que desbloquees el móvil a partir de las ${Daily.fmt(Prefs.wxAt(this))}, la isla te dirá qué tiempo va a hacer."))
         }
 
         col.addView(section("Lluvia de Meteored"))
         col.addView(meteoredCard(place), cardLp())
 
-        col.addView(section("En la isla"))
+        col.addView(section("Resumen en la isla"))
         val s = card()
-        s.addView(row("🌅", "Resumen por la mañana", "La primera vez que desbloquees el móvil a partir de las ${Daily.fmt(Prefs.wxAt(this))} · cámbiala en Notificaciones diarias",
+        s.addView(row(0, "Cada mañana", "Al desbloquear a partir de las ${Daily.fmt(Prefs.wxAt(this))}. La hora se cambia en Avisos",
             switch(Prefs.wxIsland(this)) { Prefs.setWxIsland(this, it); Morning.schedulePrefetch(this); Persistent.update(this) }))
         val pm = getSystemService(android.os.PowerManager::class.java)
         if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-            s.addView(row("🔋", "Permitir en segundo plano", "Sin esto, el ahorro de batería puede dormir la app por la noche y el resumen no sale al desbloquear",
-                text("Permitir", 13.5f, ACCENT2, true).apply { setPadding(dpi(10), dpi(6), dpi(10), dpi(6)) }).apply {
+            s.addView(row(0, "Permitir en segundo plano", "Sin esto, el ahorro de batería puede dormir la app por la noche y el resumen no sale", pill("Permitir")).apply {
                 setOnClickListener {
                     runCatching {
                         startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
@@ -843,35 +872,23 @@ class MainActivity : Activity() {
                 }
             })
         }
-        val log = Morning.entries(this).takeLast(6)
-        if (log.isNotEmpty()) {
-            val fmt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale("es"))
-            s.addView(text("Último registro del resumen\n" + log.reversed().joinToString("\n") { "${fmt.format(java.util.Date(it.first))}  ${it.second}" },
-                11.5f, 0xFF77778A.toInt(), false).apply { setPadding(dpi(18), dpi(6), dpi(18), dpi(14)); setLineSpacing(0f, 1.2f) })
-        }
-        s.addView(row("📲", "Al abrir la app", "Muestra el tiempo en la isla cada vez que entras en dinamic island",
+        s.addView(row(0, "Al abrir la app", "Enseña el tiempo cada vez que entras en dinamic island",
             switch(Prefs.wxOnOpen(this)) { Prefs.setWxOnOpen(this, it) }))
+        val log = Morning.entries(this).takeLast(6)
+        if (log.isNotEmpty()) s.addView(note("Últimos resúmenes\n" + logText(log)))
         col.addView(s, cardLp())
-        col.addView(text(if (Meteored.enabled(this)) "Lluvia de Meteored · temperatura de Open-Meteo · lugares de OpenStreetMap" else "Previsión de Open-Meteo · lugares de OpenStreetMap", 12f, 0xFF555566.toInt(), false).apply {
-            gravity = Gravity.CENTER; setPadding(dpi(24), dpi(8), dpi(24), dpi(24))
-        })
+        col.addView(note(if (Meteored.enabled(this)) "Lluvia de Meteored, temperatura de Open-Meteo y lugares de OpenStreetMap." else "Previsión de Open-Meteo y lugares de OpenStreetMap."))
         return scroll(col)
     }
 
     private fun meteoredCard(place: Place?): View {
         val c = card()
-        val pad = dpi(18)
-        fun para(s: String, color: Int = 0xFFC9C9E0.toInt(), size: Float = 13.5f) =
+        val pad = dpi(22)
+        fun para(s: String, color: Int = 0xFFE4DFDA.toInt(), size: Float = 15f) =
             text(s, size, color, false).apply { setPadding(pad, dpi(6), pad, dpi(6)); setLineSpacing(0f, 1.15f) }
         fun lp(top: Int = 0, bottom: Int = dpi(10)) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(pad, top, pad, bottom) }
-        fun input(h: String) = EditText(this).apply {
-            hint = h; setHintTextColor(0xFF666677.toInt()); setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); isSingleLine = true
-            background = GradientDrawable().apply { cornerRadius = dp(14f); setColor(chipCol) }
-            setPadding(dpi(14), dpi(12), dpi(14), dpi(12))
-        }
         if (!Meteored.enabled(this)) {
-            c.addView(para("La lluvia de hoy (a qué horas, probabilidad y litros) puede salir de Meteored, los de tiempo.com. Necesitas tu propia API key, que es gratis:", dimCol, 12.5f).apply { setPadding(pad, pad, pad, dpi(6)) })
+            c.addView(para("La lluvia de hoy (a qué horas, probabilidad y litros) puede salir de Meteored, los de tiempo.com. Necesitas tu propia API key, que es gratis:", dimCol, 14f).apply { setPadding(pad, dpi(4), pad, dpi(6)) })
             c.addView(para("1. Abre dashboard.meteored.com y crea una cuenta.\n" +
                 "2. Elige el plan «Free» de la API de previsión.\n" +
                 "3. Copia tu API key y pégala aquí abajo.\n" +
@@ -879,11 +896,11 @@ class MainActivity : Activity() {
             c.addView(button("Abrir Meteored", false) {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://dashboard.meteored.com/")))
             }, lp(dpi(6)))
-            val key = input("API key de Meteored").apply {
+            val key = field("API key de Meteored").apply {
                 inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
             }
             c.addView(key, lp())
-            mrMsg?.let { c.addView(para(it, 0xFFFF8A8A.toInt(), 12.5f)) }
+            mrMsg?.let { c.addView(para(it, red, 14f)) }
             c.addView(button(if (mrBusy) "Comprobando…" else "Guardar API key", true) {
                 val v = key.text.toString().trim()
                 if (mrBusy) return@button
@@ -906,13 +923,13 @@ class MainActivity : Activity() {
         }
 
         val loc = place?.let { Meteored.loc(this, it) }
-        c.addView(row("🌧", "Meteored conectado",
+        c.addView(row(R.drawable.g_paraguas, "Meteored conectado",
             when {
                 place == null -> "Elige antes tu ciudad o barrio"
-                loc != null -> "Lluvia de: ${loc.name}" + (loc.label.ifBlank { null }?.let { " · $it" } ?: "")
+                loc != null -> "Lluvia de: ${loc.name}" + (loc.label.ifBlank { null }?.let { ", $it" } ?: "")
                 else -> "Buscando tu localidad en Meteored…"
             }, null))
-        (mrMsg ?: Weather.mrError)?.let { c.addView(para(it, 0xFFFFD27A.toInt(), 12.5f)) }
+        (mrMsg ?: Weather.mrError)?.let { c.addView(para(it, yellow, 14f)) }
 
         val results = mrResults
         if (place != null && results == null) {
@@ -930,9 +947,9 @@ class MainActivity : Activity() {
                 }.start()
             }, lp(dpi(4)))
         }
-        if (mrBusy) c.addView(para("Buscando…", dimCol, 12.5f))
+        if (mrBusy) c.addView(para("Buscando…", dimCol, 14f))
         if (place != null && results != null) {
-            val q = input("Localidad de Meteored").apply {
+            val q = field("Localidad de Meteored").apply {
                 setText(place.name)
                 imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
             }
@@ -952,9 +969,9 @@ class MainActivity : Activity() {
             }
             q.setOnEditorActionListener { _, _, _ -> again(); true }
             c.addView(q, lp(dpi(6), dpi(4)))
-            if (results.isEmpty()) c.addView(para("Meteored no tiene ninguna localidad con ese nombre.", dimCol, 12.5f))
+            if (results.isEmpty()) c.addView(para("Meteored no tiene ninguna localidad con ese nombre.", dimCol, 14f))
             for (l in results.take(8)) {
-                c.addView(row(if (l.hash == loc?.hash) "✅" else "📍", l.name, l.label.ifBlank { null }, chev()).apply {
+                c.addView(row(if (l.hash == loc?.hash) R.drawable.g_ok else R.drawable.g_lugar, l.name, l.label.ifBlank { null }, chev()).apply {
                     setOnClickListener {
                         Meteored.setLoc(this@MainActivity, place, l)
                         mrResults = null; mrMsg = null; wxForecast = null
@@ -962,18 +979,13 @@ class MainActivity : Activity() {
                     }
                 })
             }
-            c.addView(text("Cancelar", 13.5f, ACCENT2, true).apply {
-                setPadding(pad, dpi(10), pad, dpi(4)); setOnClickListener { mrResults = null; show(7) }
-            })
+            c.addView(button("Dejar la localidad como está", false) { mrResults = null; show(7) }, lp(dpi(6)))
         }
-        c.addView(text("Quitar la API key", 13f, red, true).apply {
-            gravity = Gravity.CENTER; setPadding(pad, dpi(10), pad, pad)
-            setOnClickListener {
-                Meteored.setKey(this@MainActivity, ""); Weather.mrError = null
-                mrResults = null; mrMsg = null; wxForecast = null
-                loadWeather(force = true)
-            }
-        })
+        c.addView(button("Quitar la API key", false) {
+            Meteored.setKey(this, ""); Weather.mrError = null
+            mrResults = null; mrMsg = null; wxForecast = null
+            loadWeather(force = true)
+        }, lp())
         return c
     }
 
@@ -987,60 +999,36 @@ class MainActivity : Activity() {
             val r = runCatching { Weather.fetch(this, place) }
             ui.post {
                 wxLoading = false
-                r.onSuccess { wxForecast = it; wxError = null }.onFailure { wxError = "No se pudo cargar el tiempo. ¿Hay conexión?" }
+                r.onSuccess { wxForecast = it; wxError = null }.onFailure { wxError = "No se pudo cargar la previsión. Revisa la conexión y toca Actualizar." }
                 if (tab == 7) show(7)
             }
         }.start()
     }
 
     private fun forecastCard(f: Forecast): View {
-        val sch = Weather.scheme(f)
-        val c = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(sch.bg, sch.bg2)).apply { cornerRadius = dp(26f) }
-            setPadding(dpi(20), dpi(18), dpi(20), dpi(16))
-        }
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val icon = WeatherIconView(this).apply { set(f.code, f.isDay); animated = animatePreview }
-        top.addView(icon, LinearLayout.LayoutParams(dpi(92), dpi(92)))
+        val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dpi(22), dpi(6), dpi(22), 0) }
         val tc = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        tc.addView(text("AHORA", 11.5f, 0xCCFFFFFF.toInt(), true).apply { letterSpacing = 0.14f })
-        tc.addView(text(Weather.deg(f.temp), 50f, Color.WHITE, true).apply { typeface = Typeface.create("sans-serif-black", Typeface.NORMAL); includeFontPadding = false })
-        tc.addView(text(Weather.describe(f.code), 15.5f, Color.WHITE, true))
-        tc.addView(text("Sensación ${Weather.deg(f.feels)}", 12.5f, 0xBFFFFFFF.toInt(), false))
-        top.addView(tc, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dpi(16) })
+        tc.addView(text(Weather.deg(f.temp), 76f, Color.WHITE, false).apply { typeface = Type.medium(this@MainActivity); includeFontPadding = false; letterSpacing = -0.03f })
+        tc.addView(text(Weather.describe(f.code), 19f, Color.WHITE, true).apply { setPadding(0, dpi(6), 0, 0) })
+        tc.addView(text("Sensación de ${Weather.deg(f.feels)}", 15f, dimCol, false))
+        top.addView(tc, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        top.addView(WeatherIconView(this).apply { set(f.code, f.isDay); animated = animatePreview }, LinearLayout.LayoutParams(dpi(124), dpi(124)))
         c.addView(top)
 
-        // máx / mín y resumen del día
-        val day = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dpi(14), 0, 0) }
-        fun stat(label: String, value: String) = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-            background = GradientDrawable().apply { cornerRadius = dp(16f); setColor(0x1FFFFFFF) }
-            setPadding(0, dpi(9), 0, dpi(9))
-            addView(text(label, 11f, 0xBFFFFFFF.toInt(), true).apply { letterSpacing = 0.1f; gravity = Gravity.CENTER }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            addView(text(value, 18f, Color.WHITE, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        }
-        day.addView(stat("MÁXIMA", Weather.deg(f.max)), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = dpi(5) })
-        day.addView(stat("MÍNIMA", Weather.deg(f.min)), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dpi(5); rightMargin = dpi(5) })
-        day.addView(stat("LLUVIA", "${f.dayProbMax} %"), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dpi(5) })
-        c.addView(day)
+        c.addView(text(Weather.rainText(f).replace(" · ", ", "), 17f, Color.WHITE, true).apply { setPadding(dpi(22), dpi(18), dpi(22), dpi(4)) })
+        c.addView(text("Hoy, ${Weather.describe(f.dayCode).lowercase()}. Máxima ${Weather.deg(f.max)}, mínima ${Weather.deg(f.min)}" +
+            (if (f.dayProbMax > 0) " y lluvia al ${f.dayProbMax}\u00A0%." else "."), 15f, dimCol, false).apply { setPadding(dpi(22), 0, dpi(22), dpi(6)) })
 
-        c.addView(text((if (f.rain != null) "☂  " else "☀  ") + Weather.rainText(f), 14f, Color.WHITE, true).apply {
-            background = GradientDrawable().apply { cornerRadius = dp(14f); setColor(if (f.rain != null) 0x332E8BFF else 0x24FFFFFF) }
-            setPadding(dpi(14), dpi(10), dpi(14), dpi(10))
-        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dpi(10) })
-        c.addView(text("Hoy: ${Weather.describe(f.dayCode).lowercase()}" + if (f.rainSrc == "Meteored") "  ·  lluvia de Meteored" else "", 12.5f, 0xBFFFFFFF.toInt(), false).apply { setPadding(dpi(4), dpi(8), 0, 0) })
-
-        // próximas 24 horas
-        val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dpi(10), 0, 0) }
+        val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dpi(12), dpi(12), dpi(12), dpi(4)) }
         f.hours.forEachIndexed { i, h ->
             val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-            cell.addView(text(if (i == 0) "Ahora" else "%02d h".format(h.hour), 11.5f, 0xB3FFFFFF.toInt(), i == 0).apply { gravity = Gravity.CENTER; maxLines = 1 },
+            cell.addView(text(if (i == 0) "Ahora" else "%02d h".format(h.hour), 13f, if (i == 0) Color.WHITE else dimCol, i == 0).apply { gravity = Gravity.CENTER; maxLines = 1 },
                 LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-            cell.addView(WeatherIconView(this).apply { set(h.code, h.isDay); animated = false }, LinearLayout.LayoutParams(dpi(30), dpi(30)).apply { topMargin = dpi(4); bottomMargin = dpi(2) })
-            cell.addView(text(Weather.deg(h.temp), 14f, Color.WHITE, true))
-            cell.addView(text(if (h.prob >= 10) "${h.prob}%" else " ", 11f, 0xFF9AD4FF.toInt(), false))
-            strip.addView(cell, LinearLayout.LayoutParams(dpi(58), WRAP_CONTENT))
+            cell.addView(WeatherIconView(this).apply { set(h.code, h.isDay); animated = false }, LinearLayout.LayoutParams(dpi(34), dpi(34)).apply { topMargin = dpi(6); bottomMargin = dpi(4) })
+            cell.addView(text(Weather.deg(h.temp), 16f, Color.WHITE, true).apply { gravity = Gravity.CENTER })
+            cell.addView(text(if (h.prob >= 10) "${h.prob} %" else " ", 13f, dimCol, false).apply { gravity = Gravity.CENTER })
+            strip.addView(cell, LinearLayout.LayoutParams(dpi(60), WRAP_CONTENT))
         }
         c.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(strip) })
         return c
@@ -1083,35 +1071,26 @@ class MainActivity : Activity() {
     }
 
     private fun gamesScreen(): View = appListScreen(
-        "Juegos", "Cuando uno de estos esté abierto se aplica el «Modo juego». Las apps abiertas hace poco salen arriba.", back = 4,
+        "Juegos", "Con uno de estos abierto se aplica el modo juego. Los abiertos hace poco salen arriba.", back = 4,
         isOn = { detector.isGame(it) }, setOn = { p, on -> Prefs.setGame(this, p, on) },
         extra = { p -> if (p !in Prefs.gamesAdded(this) && p !in Prefs.gamesRemoved(this) && ModeDetector.autoGame(this, p)) "detectado automáticamente" else null },
     )
 
     /** Lista de apps con buscador e interruptor; las activadas y las usadas hace poco salen primero. */
     private fun appListScreen(
-        title: String, sub: String, back: Int?,
+        title: String, sub: String, back: Int,
         isOn: (String) -> Boolean, setOn: (String, Boolean) -> Unit, extra: (String) -> String?,
-        backLabel: String = "Modos", top: View? = null,
+        top: View? = null,
     ): View {
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val h = header(title, sub)
-        if (back != null) h.setOnClickListener { show(back) }
-        if (back != null) col.addView(text("‹  $backLabel", 14f, ACCENT2, true).apply { setPadding(dpi(22), dpi(16), dpi(22), 0); setOnClickListener { show(back) } })
-        col.addView(h)
+        backTo(col, back)
+        col.addView(header(title, sub))
         if (!ModeDetector.hasUsageAccess(this)) {
-            col.addView(text("⚠ Concede «Acceso de uso» en Inicio para que esto funcione.", 13f, 0xFFFFD27A.toInt(), false).apply {
-                setPadding(dpi(22), 0, dpi(22), dpi(10))
-            })
+            col.addView(note("Concede «Acceso de uso» en la pestaña Isla para que esto funcione.").apply { setTextColor(yellow) })
         }
-        val search = EditText(this).apply {
-            hint = "🔍  Buscar apps"; setHintTextColor(0xFF666677.toInt()); setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); isSingleLine = true
-            background = GradientDrawable().apply { cornerRadius = dp(16f); setColor(cardCol) }
-            setPadding(dpi(16), dpi(12), dpi(16), dpi(12))
-        }
+        val search = field("Buscar una app")
         if (top != null) col.addView(top)
-        col.addView(search, cardLp())
+        col.addView(search, padLp())
 
         val all = ArrayList<AppItem>()
         val shown = ArrayList<AppItem>()
@@ -1138,10 +1117,10 @@ class MainActivity : Activity() {
                 val tx = r.getChildAt(1) as LinearLayout
                 (tx.getChildAt(0) as TextView).text = it.label
                 val tags = listOfNotNull(extras[it.pkg], if (it.pkg in recent.take(8)) "abierta hace poco" else null)
-                (tx.getChildAt(1) as TextView).text = if (tags.isEmpty()) it.pkg else tags.joinToString(" · ")
+                (tx.getChildAt(1) as TextView).text = if (tags.isEmpty()) it.pkg else tags.joinToString(", ").replaceFirstChar { c -> c.uppercase() }
                 val sw = r.getChildAt(2) as Switch
                 sw.setOnCheckedChangeListener(null)
-                sw.isChecked = it.pkg in onSet
+                sw.isChecked = it.pkg in onSet; sw.contentDescription = it.label
                 sw.setOnCheckedChangeListener { _, c ->
                     setOn(it.pkg, c)
                     if (c) onSet.add(it.pkg) else onSet.remove(it.pkg)
@@ -1153,9 +1132,11 @@ class MainActivity : Activity() {
             }
         }
         val list = ListView(this).apply {
-            divider = android.graphics.drawable.ColorDrawable(0); dividerHeight = dpi(8); this.adapter = adapter; isVerticalScrollBarEnabled = false
-            setPadding(dpi(16), 0, dpi(16), dpi(16)); clipToPadding = false
+            divider = android.graphics.drawable.ColorDrawable(0); dividerHeight = 0; this.adapter = adapter; isVerticalScrollBarEnabled = false
+            setPadding(0, 0, 0, barSpace()); clipToPadding = false
         }
+        scroller = list
+        list.emptyView = note("Cargando tus apps…").also { col.addView(it) }
         col.addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         search.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable?) { resort(); adapter.notifyDataSetChanged() }
@@ -1177,6 +1158,7 @@ class MainActivity : Activity() {
                 all.addAll(items); recent = rec; onSet.addAll(on); extras.putAll(ex)
                 resort()
                 adapter.notifyDataSetChanged()
+                (list.emptyView as TextView).text = if (items.isEmpty()) "Android no ha dado la lista de apps. Sal y vuelve a entrar." else "Ninguna app coincide con lo que buscas."
             }
         }.start()
         return col
@@ -1185,14 +1167,13 @@ class MainActivity : Activity() {
     private fun appRow(): LinearLayout {
         val r = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dpi(14), dpi(10), dpi(14), dpi(10))
-            background = GradientDrawable().apply { cornerRadius = dp(18f); setColor(cardCol) }
+            setPadding(dpi(22), dpi(10), dpi(22), dpi(10)); minimumHeight = dpi(60)
             layoutParams = AbsListView.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
         }
         r.addView(ImageView(this), LinearLayout.LayoutParams(dpi(38), dpi(38)))
         val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        tx.addView(text("", 15f, Color.WHITE, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-        tx.addView(text("", 11.5f, dimCol, false).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        tx.addView(text("", 16.5f, Color.WHITE, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+        tx.addView(text("", 14f, dimCol, false).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
         r.addView(tx, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dpi(14); rightMargin = dpi(8) })
         r.addView(switch(false) {})
         return r
@@ -1202,179 +1183,123 @@ class MainActivity : Activity() {
 
     private fun modesTab(): View {
         val col = column()
-        col.addView(header("Modos del teléfono", "¿Mostrar la isla durante cada modo?"))
-        val c = card()
+        backTo(col, 0)
+        col.addView(header("Modos del teléfono", "Enciende los modos en los que quieres ver la isla."))
         detector.updateForeground()
         for (m in Mode.entries) {
-            val seg = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(chipCol) }
-                setPadding(dpi(3), dpi(3), dpi(3), dpi(3))
+            val icon = when (m) {
+                Mode.GAME -> R.drawable.g_mando; Mode.DND -> R.drawable.g_luna; Mode.BEDTIME -> R.drawable.g_dormir
+                Mode.SAVER -> R.drawable.g_bateria; Mode.AIRPLANE -> R.drawable.g_avion; Mode.SILENT -> R.drawable.g_silencio
+                Mode.CAR -> R.drawable.g_coche; Mode.FULLSCREEN -> R.drawable.g_completa; Mode.CHARGING -> R.drawable.g_rayo
             }
-            val yes = segItem("Sí"); val no = segItem("No")
-            fun paint() {
-                val v = Prefs.showInMode(this, m)
-                style(yes, v, green, 0x3346DC8C); style(no, !v, red, 0x33FF506E)
-            }
-            yes.setOnClickListener { Prefs.setShowInMode(this, m, true); paint() }
-            no.setOnClickListener { Prefs.setShowInMode(this, m, false); paint() }
-            seg.addView(yes); seg.addView(no)
-            paint()
-            val trailing = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            if (detector.isActive(m)) {
-                trailing.addView(text("Activo", 10.5f, ACCENT2, true).apply {
-                    setPadding(dpi(8), dpi(3), dpi(8), dpi(3))
-                    background = GradientDrawable().apply { cornerRadius = dp(9f); setColor(0x2600D4FF) }
-                }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { rightMargin = dpi(8) })
-            }
-            trailing.addView(seg)
-            c.addView(row(m.emoji, m.title, m.subtitle.ifBlank { null }, trailing, compact = true))
+            val sub = listOfNotNull(if (detector.isActive(m)) "Activo ahora" else null, m.subtitle.ifBlank { null }).joinToString(". ").ifBlank { null }
+            col.addView(row(icon, m.title, sub, switch(Prefs.showInMode(this, m)) { Prefs.setShowInMode(this, m, it) }))
             if (m == Mode.GAME) {
                 val n = Prefs.gamesAdded(this).size
-                c.addView(row("🎯", "Elegir juegos", if (n > 0) "$n marcados a mano · y los detectados" else "Detectados automáticamente · toca para cambiar", chev(), compact = true).apply {
-                    setOnClickListener { show(5) }
-                })
+                col.addView(link(R.drawable.g_diana, "Elegir juegos", if (n > 0) "$n marcados a mano y los detectados" else "Se detectan solos. Toca para cambiarlos", 5))
             }
         }
-        col.addView(c, cardLp())
-        col.addView(text(
-            "El modo juego se activa cuando hay abierto uno de tus juegos (Motorola no deja leer la lista de Moto Gametime, así que se eligen aquí). " +
-                "Si el modo juego está en «Sí», la isla sale en tus juegos aunque estén a pantalla completa. " +
-                "Hora de dormir se detecta por No molestar durante la noche.",
-            12f, 0xFF555566.toInt(), false,
-        ).apply { setPadding(dpi(24), dpi(4), dpi(24), dpi(24)) })
+        col.addView(note("El modo juego se activa con uno de tus juegos abierto. Motorola no deja leer la lista de Moto Gametime, por eso se eligen aquí. " +
+            "Con ese modo encendido, la isla sale en tus juegos aunque estén a pantalla completa."))
+        col.addView(note("La hora de dormir se reconoce porque «No molestar» está activo de noche."))
         return scroll(col)
     }
 
-    private fun segItem(s: String) = text(s, 12.5f, dimCol, true).apply {
-        setPadding(dpi(12), dpi(6), dpi(12), dpi(6))
-    }
+    // ------------------------------------------------------------ Pausa y avisos diarios
 
-    private fun style(t: TextView, sel: Boolean, fg: Int, bgc: Int) {
-        t.setTextColor(if (sel) fg else dimCol)
-        t.background = if (sel) GradientDrawable().apply { cornerRadius = dp(9f); setColor(bgc) } else null
-    }
-
-    // ------------------------------------------------------------ Pausa y notificaciones diarias
-
-    private fun backTo(col: LinearLayout, label: String = "Inicio", to: Int = 0) {
-        col.addView(text("‹  $label", 14f, ACCENT2, true).apply { setPadding(dpi(22), dpi(16), dpi(22), 0); setOnClickListener { show(to) } })
+    private fun backTo(col: LinearLayout, to: Int) {
+        val label = when (to) { 0 -> "Isla"; 4 -> "Modos"; else -> "Avisos" }
+        val b = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dpi(48)
+            setPadding(dpi(14), dpi(8), dpi(20), 0); contentDescription = "Volver a $label"; isFocusable = true
+            setOnClickListener { show(to) }
+        }
+        b.addView(ImageView(this).apply { setImageResource(R.drawable.g_atras) }, LinearLayout.LayoutParams(dpi(24), dpi(24)))
+        b.addView(text(label, 16f, Color.WHITE, true).apply { setPadding(dpi(4), 0, 0, 0) })
+        col.addView(b, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
     }
 
     private fun pickTime(min: Int, set: (Int) -> Unit) {
         android.app.TimePickerDialog(this, { _, h, m -> set(h * 60 + m) }, min / 60, min % 60, true).show()
     }
 
-    private fun timeChip(min: Int) = text(Daily.fmt(min), 15f, ACCENT2, true).apply {
-        setPadding(dpi(14), dpi(7), dpi(14), dpi(7))
-        background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(0x1A00D4FF) }
-    }
+    private fun timeChip(min: Int) = pill(Daily.fmt(min)).apply { fontFeatureSettings = "tnum" }
 
     private fun pausaScreen(): View {
         val col = column()
-        backTo(col)
-        col.addView(header("Pausa", "Tu app de controlar el tiempo de móvil, dentro de la isla"))
-
-        val st = card()
+        backTo(col, 6)
         val ok = Pausa.connected(this)
-        st.addView(row(if (ok) "✅" else "⚠", Pausa.status(this),
-            if (ok) "Loomy y los horarios de estudio pasan por la isla" else "Instala primero esta versión de la isla y después la de Pausa", null))
-        col.addView(st, cardLp())
+        col.addView(header("Pausa", if (ok) "Conectada. Loomy y tus horarios de estudio pasan por la isla."
+            else Pausa.status(this) + ". Instala primero esta versión de la isla y después la de Pausa."))
 
-        col.addView(section("Loomy"))
-        val l = card()
-        l.addView(row("🐾", "Avisos de Loomy en la isla", "Cuando cambie de ánimo, sale aquí con su salud (en vez de la isla propia de Pausa)",
+        col.addView(row(0, "Avisos de Loomy", "Cuando cambia de ánimo sale aquí con su salud, en vez de en la isla propia de Pausa",
             switch(Prefs.pausaPet(this)) { Prefs.setPausaPet(this, it) }))
-        col.addView(l, cardLp())
 
         col.addView(section("Día de estudio"))
-        val d = card()
-        d.addView(row("📚", "Preguntar mis horarios de estudio", "La isla te pregunta cada día cuándo vas a estudiar. Cada intervalo se añade a Pausa como concentración estricta con tus apps que distraen",
+        col.addView(row(0, "Preguntar mis horarios", "Cada intervalo se añade a Pausa como concentración estricta con tus apps que distraen",
             switch(Prefs.pausaDaily(this)) { Prefs.setPausaDaily(this, it); Persistent.update(this) }))
-        d.addView(row("🕘", "A partir de las", "La primera vez que desbloquees el móvil desde esta hora", timeChip(Prefs.pausaAt(this))).apply {
+        col.addView(row(0, "A partir de las", "Pregunta la primera vez que desbloquees desde esta hora", timeChip(Prefs.pausaAt(this))).apply {
             setOnClickListener { pickTime(Prefs.pausaAt(this@MainActivity)) { Prefs.setPausaAt(this@MainActivity, it); show(8) } }
         })
-        d.addView(row("🌙", "El horario es para el día siguiente", "Úsalo si eliges la noche anterior (p. ej. a las 21:00 para mañana)",
+        col.addView(row(0, "Es para el día siguiente", "Si lo eliges la noche anterior, por ejemplo a las 21:00",
             switch(Prefs.pausaNextDay(this)) { Prefs.setPausaNextDay(this, it) }))
-        d.addView(row("✨", "Probar la tarjeta de estudio", "Sale ahora en la isla", chev()).apply {
-            setOnClickListener {
-                val shown = Settings.canDrawOverlays(this@MainActivity) && MediaListenerService.testStudy()
-                if (!shown) Toast.makeText(this@MainActivity, "Concede antes los permisos de Inicio", Toast.LENGTH_LONG).show()
-            }
-        })
-        col.addView(d, cardLp())
-        col.addView(text(
-            "Pulsa «Hora inicio» y gira el reloj: primero la hora y luego los minutos (se elige al soltar o al parar el dedo). " +
-                "Después, la hora de fin. Con las dos, sale «Añadir». Si en 5 s no empiezas otro intervalo, la isla se cierra. " +
-                "Cuando acaba un intervalo, Pausa lo borra solo. «Recuérdamelo» vuelve a preguntarte a la hora que elijas.",
-            12.5f, dimCol, false,
-        ).apply { setPadding(dpi(22), dpi(2), dpi(22), dpi(24)) })
+        col.addView(button("Probar la tarjeta de estudio", true) {
+            if (!(Settings.canDrawOverlays(this) && MediaListenerService.testStudy())) needPermissions()
+        }, padLp())
+
+        col.addView(section("Cómo se elige un horario"))
+        col.addView(note("Pulsa «Hora inicio» y gira el reloj: primero la hora y luego los minutos. Se elige al soltar o al parar el dedo. Repite con la hora de fin y toca «Añadir»."))
+        col.addView(note("Si en 5 segundos no empiezas otro intervalo, la isla se cierra. «Recuérdamelo» vuelve a preguntarte a la hora que elijas. Cuando acaba un intervalo, Pausa lo borra sola."))
         return scroll(col)
     }
 
     private fun dailyScreen(): View {
         val col = column()
-        backTo(col)
-        col.addView(header("Notificaciones diarias", "Salen la primera vez que desbloqueas el móvil a partir de su hora. Si cambias la hora, vuelven a salir."))
+        backTo(col, 6)
+        col.addView(header("Avisos diarios", "Salen la primera vez que desbloqueas el móvil a partir de su hora. Si cambias la hora, vuelven a salir."))
 
-        col.addView(section("Horas"))
-        val h = card()
-        h.addView(row("☀", "Tiempo de la mañana", if (Daily.enabled(this, Daily.WX)) "Activado" else "Actívalo en la pestaña Tiempo", timeChip(Prefs.wxAt(this))).apply {
-            setOnClickListener { pickTime(Prefs.wxAt(this@MainActivity)) { Prefs.setWxAt(this@MainActivity, it); Prefs.sp(this@MainActivity).edit().remove("wx_job_at").apply(); Morning.schedulePrefetch(this@MainActivity); MediaListenerService.rescheduleDaily(); show(9) } }
-        })
-        h.addView(row("📚", "Día de estudio (Pausa)", if (Daily.enabled(this, Daily.STUDY)) (if (Prefs.pausaNextDay(this)) "Para el día siguiente" else "Para ese mismo día") else "Desactivado o sin Pausa", timeChip(Prefs.pausaAt(this))).apply {
-            setOnClickListener { pickTime(Prefs.pausaAt(this@MainActivity)) { Prefs.setPausaAt(this@MainActivity, it); Prefs.setPausaSnooze(this@MainActivity, 0L); MediaListenerService.rescheduleDaily(); show(9) } }
-        })
-        col.addView(h, cardLp())
-
-        col.addView(section("Orden de prioridad"))
-        val o = card()
+        col.addView(section("Cuál sale primero"))
         val order = Daily.order(this)
         order.forEachIndexed { i, id ->
             val arrows = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            fun arrow(s: String, enabled: Boolean, up: Boolean) = text(s, 16f, if (enabled) ACCENT2 else 0xFF3A3A4A.toInt(), true).apply {
-                gravity = Gravity.CENTER
-                background = GradientDrawable().apply { cornerRadius = dp(10f); setColor(if (enabled) 0x1A00D4FF else 0x0DFFFFFF) }
-                if (enabled) setOnClickListener { Daily.move(this@MainActivity, id, up); show(9) }
+            fun arrow(icon: Int, enabled: Boolean, up: Boolean) = ImageView(this).apply {
+                setImageResource(icon); scaleType = ImageView.ScaleType.CENTER; isEnabled = enabled; imageAlpha = if (enabled) 255 else 90
+                contentDescription = (if (up) "Subir " else "Bajar ") + Daily.title(id)
+                background = GradientDrawable().apply { cornerRadius = dp(12f); setColor(surface) }
+                if (enabled) { foreground = ripple(12f); setOnClickListener { Daily.move(this@MainActivity, id, up); show(9) } }
             }
-            arrows.addView(arrow("▲", i > 0, true), LinearLayout.LayoutParams(dpi(38), dpi(34)))
-            arrows.addView(arrow("▼", i < order.size - 1, false), LinearLayout.LayoutParams(dpi(38), dpi(34)).apply { leftMargin = dpi(6) })
-            o.addView(row("${i + 1}", Daily.emoji(id) + "  " + Daily.title(id), if (i == 0) "Sale primero" else "Sale después de la anterior", arrows, compact = true))
+            arrows.addView(arrow(R.drawable.g_arriba, i > 0, true), LinearLayout.LayoutParams(dpi(48), dpi(48)))
+            arrows.addView(arrow(R.drawable.g_abajo, i < order.size - 1, false), LinearLayout.LayoutParams(dpi(48), dpi(48)).apply { leftMargin = dpi(8) })
+            col.addView(row(if (id == Daily.WX) R.drawable.g_tiempo else R.drawable.g_libro, Daily.title(id), "${if (i == 0) "Primero" else "Después"}, desde las ${Daily.fmt(Daily.at(this, id))}", arrows))
         }
-        col.addView(o, cardLp())
+        col.addView(note("Si al desbloquear tocan los dos, el segundo espera a que se cierre el primero. «No molestar», silencio, ahorro de batería y carga no los ocultan."))
+        col.addView(button("Probar los avisos diarios", true) {
+            val shown = Settings.canDrawOverlays(this) && MediaListenerService.testDaily()
+            if (!shown) Toast.makeText(this, "Enciende algún aviso diario y concede los permisos en la pestaña Isla", Toast.LENGTH_LONG).show()
+        }, padLp())
 
-        val t = card()
-        t.addView(row("🔋", "Mantener activa", "Hace falta para que salgan al desbloquear: si no, el móvil duerme la app. Deja una notificación fija (puedes ocultarla deslizándola)",
+        col.addView(section("Fiabilidad"))
+        col.addView(row(0, "Mantener activa", "Sin esto, el móvil duerme la app y no salen al desbloquear. Deja una notificación fija que puedes ocultar deslizándola",
             switch(Prefs.keepAlive(this)) { Prefs.setKeepAlive(this, it); Persistent.update(this); KeepAliveService.sync(this) }))
-        t.addView(row("✨", "Probar notificaciones diarias", "Salen ahora, una detrás de otra, en este orden", chev()).apply {
-            setOnClickListener {
-                val shown = Settings.canDrawOverlays(this@MainActivity) && MediaListenerService.testDaily()
-                if (!shown) Toast.makeText(this@MainActivity, "Concede antes los permisos de Inicio y activa alguna", Toast.LENGTH_LONG).show()
-            }
-        })
-        col.addView(t, cardLp())
-        col.addView(text(
-            "Si al desbloquear tocan varias a la vez, no se pisan: sale la primera y, cuando se cierra, la siguiente. Si estás usando el móvil justo a esa hora, sale en ese momento. «No molestar», silencio, ahorro de batería y carga no las ocultan.",
-            12.5f, dimCol, false,
-        ).apply { setPadding(dpi(22), dpi(2), dpi(22), dpi(24)) })
+
         val log = Morning.entries(this).takeLast(8)
         if (log.isNotEmpty()) {
             val fmt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale("es"))
             col.addView(section("Registro"))
-            val r = card()
             val sp = Prefs.sp(this)
-            val hm = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale("es"))
-            val unlock = sp.getLong("last_unlock_at", 0L).takeIf { it > 0 }?.let { hm.format(java.util.Date(it)) } ?: "ninguno todavía"
-            val next = sp.getLong("daily_next_at", 0L).takeIf { it > System.currentTimeMillis() }?.let { hm.format(java.util.Date(it)) } ?: "—"
-            val poll = sp.getLong("last_unlock_poll_at", 0L).takeIf { it > 0 }?.let { hm.format(java.util.Date(it)) } ?: "ninguno todavía"
-            val alive = if (KeepAliveService.running) "sí" else "no"
-            r.addView(text("Mantener activa funcionando: $alive\nÚltimo desbloqueo avisado por Android: $unlock\nÚltimo desbloqueo visto por la app: $poll\nPróxima comprobación: $next", 11.5f, 0xFFAAAABB.toInt(), false)
-                .apply { setPadding(dpi(18), dpi(14), dpi(18), 0); setLineSpacing(0f, 1.2f) })
-            r.addView(text(log.reversed().joinToString("\n") { "${fmt.format(java.util.Date(it.first))}  ${it.second}" },
-                11.5f, 0xFF77778A.toInt(), false).apply { setPadding(dpi(18), dpi(14), dpi(18), dpi(14)); setLineSpacing(0f, 1.2f) })
-            col.addView(r, cardLp())
+            fun at(key: String) = sp.getLong(key, 0L).takeIf { it > 0 }?.let { fmt.format(java.util.Date(it)) } ?: "ninguno todavía"
+            val next = sp.getLong("daily_next_at", 0L).takeIf { it > System.currentTimeMillis() }?.let { fmt.format(java.util.Date(it)) } ?: "sin programar"
+            col.addView(note(logText(log)))
+            col.addView(note("Mantener activa funcionando: ${if (KeepAliveService.running) "sí" else "no"}\nÚltimo desbloqueo avisado por Android: ${at("last_unlock_at")}\n" +
+                "Último desbloqueo visto por la app: ${at("last_unlock_poll_at")}\nPróxima comprobación: $next"))
         }
         return scroll(col)
+    }
+
+    /** El registro guarda símbolos antiguos (☀ 📚): aquí se enseña solo el texto. */
+    private fun logText(log: List<Pair<Long, String>>): String {
+        val fmt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale("es"))
+        return log.reversed().joinToString("\n") { "${fmt.format(java.util.Date(it.first))}  ${it.second.replace(Regex("[\\p{So}\\p{Cs}\\uFE0F]"), "").trim()}" }
     }
 
     // ------------------------------------------------------------ helpers de UI
@@ -1382,61 +1307,71 @@ class MainActivity : Activity() {
     private fun dp(v: Float) = (this as android.content.Context).dp(v)
     private fun dpi(v: Int) = (this as android.content.Context).dpi(v)
 
-    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dpi(12)) }
-    private fun scroll(v: View) = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(v) }
+    private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    private fun scroll(v: View) = ScrollView(this).apply {
+        isVerticalScrollBarEnabled = false; clipToPadding = false; setPadding(0, 0, 0, barSpace()); addView(v); scroller = this
+    }
 
     private fun text(s: String, size: Float, color: Int, bold: Boolean) = TextView(this).apply {
         text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, size); setTextColor(color)
-        if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        typeface = if (bold) Type.medium(this@MainActivity) else Type.regular(this@MainActivity)
+        setLineSpacing(0f, 1.08f)
     }
 
     private fun header(title: String, sub: String?): View {
-        val h = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(22), dpi(22), dpi(22), dpi(14)) }
-        h.addView(text(title, 26f, 0xFFF2F2F5.toInt(), true))
-        if (sub != null) h.addView(text(sub, 13.5f, dimCol, false).apply { setPadding(0, dpi(4), 0, 0) })
+        val h = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dpi(22), dpi(18), dpi(22), dpi(12)) }
+        h.addView(text(title, 30f, Color.WHITE, true).apply { typeface = Type.bold(this@MainActivity) })
+        if (sub != null) h.addView(text(sub, 15f, dimCol, false).apply { setPadding(0, dpi(4), 0, 0) })
         return h
     }
 
-    private fun section(s: String) = text(s.uppercase(), 12f, 0xFF7C7CA0.toInt(), true).apply {
-        letterSpacing = 0.08f; setPadding(dpi(26), dpi(8), dpi(26), dpi(8))
+    private fun section(s: String) = text(s, 20f, Color.WHITE, true).apply {
+        typeface = Type.bold(this@MainActivity); setPadding(dpi(22), dpi(30), dpi(22), dpi(6)); isAccessibilityHeading = true
     }
 
-    private fun card() = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        background = GradientDrawable().apply { cornerRadius = dp(22f); setColor(cardCol) }
-        setPadding(0, dpi(4), 0, dpi(4))
-    }
+    private fun note(s: String) = text(s, 14f, dimCol, false).apply { setPadding(dpi(22), dpi(6), dpi(22), dpi(8)); setLineSpacing(0f, 1.18f) }
 
-    private fun cardLp() = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-        leftMargin = dpi(16); rightMargin = dpi(16); bottomMargin = dpi(14)
-    }
+    /** Agrupa filas. Sin caja: separan los espacios y los títulos. */
+    private fun card() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    private fun cardLp() = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+    private fun padLp() = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dpi(22), dpi(10), dpi(22), dpi(6)) }
 
-    private fun row(icon: String, title: String, sub: String?, trailing: View?, compact: Boolean = false): LinearLayout {
+    private fun ripple(r: Float) = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null,
+        GradientDrawable().apply { cornerRadius = dp(r); setColor(Color.WHITE) })
+
+    /** Fila: icono opcional (0 = sin icono), título, explicación y control. Tocarla acciona su interruptor. */
+    private fun row(icon: Int, title: String, sub: String?, trailing: View?): LinearLayout {
         val r = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            val v = if (compact) 10 else 13
-            setPadding(dpi(16), dpi(v), dpi(16), dpi(v))
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dpi(56)
+            setPadding(dpi(22), dpi(10), dpi(22), dpi(10)); foreground = ripple(0f)
         }
-        val ic = text(icon, 16f, Color.WHITE, false).apply {
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply { cornerRadius = dp(11f); setColor(chipCol) }
-        }
-        r.addView(ic, LinearLayout.LayoutParams(dpi(36), dpi(36)))
+        if (icon != 0) r.addView(ImageView(this).apply { setImageResource(icon); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
+            LinearLayout.LayoutParams(dpi(26), dpi(26)).apply { rightMargin = dpi(16) })
         val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        tx.addView(text(title, 15f, Color.WHITE, true))
-        if (sub != null) tx.addView(text(sub, 12f, dimCol, false))
-        r.addView(tx, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { leftMargin = dpi(14); rightMargin = dpi(8) })
+        tx.addView(text(title, 16.5f, Color.WHITE, true))
+        if (sub != null) tx.addView(text(sub, 14f, dimCol, false).apply { setPadding(0, dpi(2), 0, 0) })
+        r.addView(tx, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { rightMargin = dpi(14) })
         if (trailing != null) r.addView(trailing)
+        if (trailing is Switch) { trailing.contentDescription = title; r.setOnClickListener { trailing.toggle() } }
         return r
     }
 
-    private fun chev() = text("›", 22f, 0xFF555566.toInt(), false)
+    private fun link(icon: Int, title: String, sub: String?, to: Int) = row(icon, title, sub, chev()).apply { setOnClickListener { show(to) } }
+
+    private fun chev() = ImageView(this).apply {
+        setImageResource(R.drawable.g_chevron); setColorFilter(dimCol); layoutParams = LinearLayout.LayoutParams(dpi(20), dpi(20))
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
 
     private fun switch(on: Boolean, change: (Boolean) -> Unit) = Switch(this).apply {
+        val checked = intArrayOf(android.R.attr.state_checked)
+        fun states(a: Drawable, b: Drawable) = android.graphics.drawable.StateListDrawable().apply { addState(checked, a); addState(intArrayOf(), b); setExitFadeDuration(160); setEnterFadeDuration(160) }
+        val onTrack = GradientDrawable().apply { cornerRadius = dp(14f); setSize(dpi(52), dpi(28)) }
+        val offTrack = GradientDrawable().apply { cornerRadius = dp(14f); setSize(dpi(52), dpi(28)); setColor(surface); setStroke(dpi(2), 0xFF8A817A.toInt()) }
+        thumbDrawable = KnobDrawable(dpi(28), dp(9.5f), Color.BLACK, 0xFFD8D1CB.toInt())
+        trackDrawable = states(onTrack, offTrack)
+        tinted { onTrack.setColor(it) }
         isChecked = on
-        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-        thumbTintList = ColorStateList(states, intArrayOf(Color.WHITE, 0xFF9A9AB0.toInt()))
-        trackTintList = ColorStateList(states, intArrayOf(ACCENT, 0xFF33334A.toInt()))
         setOnCheckedChangeListener { _, c -> change(c) }
     }
 }

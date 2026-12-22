@@ -14,7 +14,6 @@ object Daily {
     val ALL = listOf(WX, STUDY)
 
     fun title(id: String) = if (id == WX) "Tiempo de la mañana" else "Día de estudio (Pausa)"
-    fun emoji(id: String) = if (id == WX) "☀" else "📚"
 
     fun order(c: Context): List<String> {
         val saved = Prefs.dailyOrder(c).split(',').map { it.trim() }.filter { it in ALL }.distinct()

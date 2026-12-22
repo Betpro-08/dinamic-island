@@ -11,7 +11,7 @@ enum class Mode(
     val emoji: String,
     val defaultShow: Boolean,
 ) {
-    GAME("game", "Modo juego", "Moto Gametime · juego abierto", "🎮", false),
+    GAME("game", "Modo juego", "Moto Gametime o un juego abierto", "🎮", false),
     DND("dnd", "No molestar", "", "🌙", true),
     BEDTIME("bedtime", "Hora de dormir", "No molestar de 22:00 a 8:00", "😴", false),
     SAVER("saver", "Ahorro de batería", "", "🔋", true),

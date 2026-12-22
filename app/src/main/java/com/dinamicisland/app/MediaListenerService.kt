@@ -256,14 +256,14 @@ class MediaListenerService : NotificationListenerService() {
         val due = Daily.due(this)
         if (due.isEmpty()) {
             if (why == "a su hora" || why == "hora cambiada") Daily.order(this).filter { Daily.enabled(this, it) }.forEach {
-                Morning.log(this, "${Daily.emoji(it)} ${Daily.title(it)}: no sale (${Daily.whyNot(this, it)})")
+                Morning.log(this, "${Daily.title(it)}: no sale (${Daily.whyNot(this, it)})")
             }
             scheduleNextDaily(); return
         }
-        if (Daily.STUDY in due) Morning.log(this, "📚 Día de estudio ($why)")
+        if (Daily.STUDY in due) Morning.log(this, "Día de estudio ($why)")
         wxBusy = true
         main.removeCallbacks(wxRetry)
-        if (Daily.WX in due) Morning.log(this, "☀ Tiempo de la mañana ($why)")
+        if (Daily.WX in due) Morning.log(this, "Tiempo de la mañana ($why)")
         // deja que termine la animación del desbloqueo antes de abrir la isla
         main.postDelayed({ runDaily(due, 0, force = false) }, 1200)
     }
@@ -280,7 +280,7 @@ class MediaListenerService : NotificationListenerService() {
                         if (force) Morning.log(this, "Prueba: mostrado en la isla")
                     } else {
                         controller?.pendingDailyWx = false
-                        Morning.log(this, "☀ Tiempo: no se pudo mostrar (${reason ?: "motivo desconocido"})")
+                        Morning.log(this, "Tiempo: no se pudo mostrar (${reason ?: "motivo desconocido"})")
                         // se reintenta solo mientras sigas con el móvil (y en el próximo desbloqueo)
                         if (!force && wxRetries++ < 10) main.postDelayed(wxRetry, 30_000)
                     }
@@ -293,7 +293,7 @@ class MediaListenerService : NotificationListenerService() {
                 if (!ok) {
                     controller?.pendingDailyStudy = false
                     val why = controller?.lastReject ?: "El servicio de la isla no está activo"
-                    Morning.log(this, "📚 Día de estudio: no se pudo mostrar ($why)")
+                    Morning.log(this, "Día de estudio: no se pudo mostrar ($why)")
                     // como el tiempo: se reintenta mientras sigas con el móvil, y en el próximo desbloqueo
                     if (!force && wxRetries++ < 10) main.postDelayed(wxRetry, 30_000)
                 }
@@ -393,6 +393,9 @@ class MediaListenerService : NotificationListenerService() {
         /** Tras cambiar el ajuste: encender o apagar ya la regla de silencio. */
         fun quietSync() { instance?.let { Quiet.sync(it) } }
         @Volatile var instance: MediaListenerService? = null
+        /** Color de la portada que suena, o null sin música o con «Color según la portada» apagado. */
+        fun coverAccent(): Int? = instance?.controller?.coverAccent()
+        fun song(): Triple<String, String, android.graphics.Bitmap>? = instance?.controller?.song()
         fun status(): String? = instance?.controller?.hiddenReason()
         fun setPreview(on: Boolean) { instance?.controller?.setPreview(on) }
 

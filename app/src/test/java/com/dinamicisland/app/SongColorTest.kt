@@ -23,19 +23,25 @@ class SongColorTest {
         Prefs.sp(app).edit().putBoolean("lyrics", false).apply()
         val c = IslandController(app)
         fun colors() = c.javaClass.getDeclaredField("colors").apply { isAccessible = true }.get(c) as ArtColors.Scheme
+        fun expected(color: Int) = ArtColors.fromPixels(IntArray(1024) { color })
         fun song(t: String, color: Int) {
             val b = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
             val m = MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, t)
                 .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, b).build()
             c.javaClass.getDeclaredMethod("onMetadata", MediaMetadata::class.java).apply { isAccessible = true }.invoke(c, m)
-            repeat(20) { Thread.sleep(20); ShadowLooper.idleMainLooper() }
+            // el color se calcula en otro hilo: se espera a que llegue
+            for (i in 1..200) { Thread.sleep(20); ShadowLooper.idleMainLooper(); if (colors() == expected(color)) break }
         }
-        fun expected(color: Int) = ArtColors.fromPixels(IntArray(1024) { color })
         song("A", Color.RED)
         assertNotEquals(ArtColors.DEFAULT, colors())
         assertEquals(expected(Color.RED), colors())
         song("B", Color.BLUE)
         assertEquals(expected(Color.BLUE), colors())
+        // la app se tiñe con el mismo color y lo suelta cuando se apaga «Color según la portada»
+        assertEquals(expected(Color.BLUE).accent, c.coverAccent())
+        assertEquals("B", c.song()?.first)
+        Prefs.setArtColor(app, false)
+        assertEquals(null, c.coverAccent())
         c.destroy()
     }
 }

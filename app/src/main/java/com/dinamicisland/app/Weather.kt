@@ -258,7 +258,7 @@ object Weather {
         85, 86 -> "Chubascos de nieve"
         95 -> "Tormenta"
         96, 99 -> "Tormenta con granizo"
-        else -> "—"
+        else -> "Sin datos"
     }
 
     fun deg(v: Double) = "${Math.round(v)}°"

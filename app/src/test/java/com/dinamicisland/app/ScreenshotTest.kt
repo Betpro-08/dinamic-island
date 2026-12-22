@@ -115,33 +115,71 @@ class ScreenshotTest {
         save(host(v6), w, ctx.dpi(80), "island_compact_short.png")
     }
 
+    /** Todas las pantallas de la app con los permisos concedidos: la parte de arriba y, si no cabe, el resto. */
+    /** La barra como la dibuja el móvil: capas por hardware y desenfoque de verdad. */
+    @Test fun glassHardware() {
+        MainActivity.animatePreview = false
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().visible().get()
+        System.setProperty("robolectric.pixelCopyRenderMode", "hardware")
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        val v = a.window.decorView
+        val bmp = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888)
+        var res = -1
+        android.view.PixelCopy.request(a.window, bmp, { res = it }, android.os.Handler(android.os.Looper.getMainLooper()))
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        org.junit.Assert.assertEquals(android.view.PixelCopy.SUCCESS, res)
+        java.io.FileOutputStream(File(out, "app_hardware.png")).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     @Test fun app() {
-        val ctl = Robolectric.buildActivity(MainActivity::class.java).setup()
-        val a = ctl.get()
+        val app = RuntimeEnvironment.getApplication()
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+            .setNotificationListenerAccessGranted(android.content.ComponentName(app, MediaListenerService::class.java), true)
+        val pm = org.robolectric.Shadows.shadowOf(app.packageManager)
+        listOf("Calendario", "Chrome", "FotMob", "Gmail", "Instagram", "Spotify", "WhatsApp", "YouTube").forEachIndexed { i, n ->
+            val pkg = "prueba." + n.lowercase()
+            val info = android.content.pm.ApplicationInfo().apply { packageName = pkg; nonLocalizedLabel = n; name = n }
+            pm.installPackage(android.content.pm.PackageInfo().apply { packageName = pkg; applicationInfo = info })
+            pm.setApplicationIcon(pkg, android.graphics.drawable.ColorDrawable(android.graphics.Color.HSVToColor(floatArrayOf(i * 45f, 0.45f, 0.6f))))
+            pm.addResolveInfoForIntent(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER),
+                android.content.pm.ResolveInfo().apply { activityInfo = android.content.pm.ActivityInfo().apply { packageName = pkg; name = "A"; applicationInfo = info; nonLocalizedLabel = n } })
+        }
+        MainActivity.animatePreview = false
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         val root = a.window.decorView
         val dm = a.resources.displayMetrics
-        save(root, dm.widthPixels, dm.heightPixels, "app_home.png", 0xFF0B0B10.toInt())
-        fun nav(label: String) {
-            fun find(v: View): TextView? = when {
-                v is TextView && v.text.toString().endsWith(label) -> v
-                v is ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it)) }
-                else -> null
+        val open = MainActivity::class.java.getDeclaredMethod("show", Int::class.javaPrimitiveType).apply { isAccessible = true }
+        fun <T : View> all(v: View, k: Class<T>): List<T> = (if (k.isInstance(v)) listOf(k.cast(v)!!) else emptyList()) +
+            if (v is ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it), k) } else emptyList()
+        fun shoot(name: String, scrolls: Int = 0) {
+            Thread.sleep(300); ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+            save(root, dm.widthPixels, dm.heightPixels, "app_$name.png", 0xFF000000.toInt())
+            val sc = all(root, android.widget.ScrollView::class.java).firstOrNull() ?: return
+            for (k in 1..scrolls) {
+                sc.scrollTo(0, k * dm.heightPixels * 78 / 100)
+                save(root, dm.widthPixels, dm.heightPixels, "app_${name}_${k + 1}.png", 0xFF000000.toInt())
             }
-            find(root)!!.performClick()
-            ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS)
         }
-        nav("Modos"); save(root, dm.widthPixels, dm.heightPixels, "app_modes.png", 0xFF0B0B10.toInt())
+        shoot("isla", 1)
+        // con otra portada: así queda la app cuando suena una canción azul
+        val tint = MainActivity::class.java.getDeclaredMethod("applyAccent", Int::class.javaPrimitiveType).apply { isAccessible = true }
+        val warm = MainActivity::class.java.getDeclaredField("accent").apply { isAccessible = true }.getInt(a)
+        tint.invoke(a, ArtColors.fromPixels(IntArray(1024) { 0xFF2F6BFF.toInt() }).accent); open.invoke(a, 6); shoot("avisos_azul"); tint.invoke(a, warm); open.invoke(a, 0)
+        val bar = all(root, GlassBar::class.java).single()
+        fun nav(label: String) { val hit = ArrayList<View>(); bar.findViewsWithText(hit, label, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION); hit.first().performClick() }
+        nav("Avisos"); shoot("avisos", 1)
         val j = PlaylistAnalyzer.Job("https://open.spotify.com/playlist/x")
         j.name = "Noches de verano"; j.source = PlaylistAnalyzer.Source.API
         val kinds = listOf(LyricsKind.SYNCED, LyricsKind.SYNCED, LyricsKind.PLAIN, LyricsKind.SYNCED, LyricsKind.NONE, LyricsKind.SYNCED, null)
         j.rows = kinds.mapIndexed { i, k -> PlaylistAnalyzer.Row(SpTrack("Canción ${i + 1}", "Artista ${i + 1}", null, 200_000)).apply { kind = k } }
         j.checked.set(6)
         PlaylistAnalyzer.setJobForTest(j)
-        nav("Letras"); save(root, dm.widthPixels, dm.heightPixels, "app_letras.png", 0xFF0B0B10.toInt())
+        nav("Música"); shoot("musica", 1)
         PlaylistAnalyzer.setJobForTest(null)
-        nav("Isla"); save(root, dm.widthPixels, dm.heightPixels, "app_island.png", 0xFF0B0B10.toInt())
-        nav("Apps"); Thread.sleep(500); ShadowLooper.idleMainLooper(100, java.util.concurrent.TimeUnit.MILLISECONDS)
-        save(root, dm.widthPixels, dm.heightPixels, "app_apps.png", 0xFF0B0B10.toInt())
+        for ((t, n) in listOf(3 to "excluidas", 4 to "modos", 5 to "juegos", 8 to "pausa", 9 to "diarios", 10 to "apps")) { open.invoke(a, t); shoot(n) }
+        a.onBackPressed()
+        check(all(root, TextView::class.java).any { it.text == "Transición con bolita" }) { "atrás debe volver a Avisos" }
     }
 
     @Test fun notifSettings() {
@@ -154,8 +192,8 @@ class ScreenshotTest {
     @Test fun dailySettings() {
         val app = RuntimeEnvironment.getApplication()
         Prefs.sp(app).edit().remove("wx_log").apply()
-        Morning.log(app, "📚 Día de estudio (desbloqueo)")
-        Morning.log(app, "📚 Día de estudio mostrado en la isla")
+        Morning.log(app, "Día de estudio (desbloqueo)")
+        Morning.log(app, "Día de estudio mostrado en la isla")
         val i = android.content.Intent(app, MainActivity::class.java).putExtra("tab", 9)
         val a = Robolectric.buildActivity(MainActivity::class.java, i).setup().get()
         val dm = a.resources.displayMetrics

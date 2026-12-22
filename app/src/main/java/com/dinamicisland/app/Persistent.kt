@@ -63,7 +63,7 @@ class SummonActivity : Activity() {
         super.onCreate(savedInstanceState)
         val svc = MediaListenerService.instance
         if (svc == null || !android.provider.Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Abre dinamic island y concede los permisos de Inicio", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Abre dinamic island y concede los permisos en la pestaña Isla", Toast.LENGTH_LONG).show()
         } else {
             // un momento para que se recoja la cortina y se vea cómo se abre la isla
             android.os.Handler(mainLooper).postDelayed({ MediaListenerService.summon() }, 280)
