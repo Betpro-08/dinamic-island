@@ -165,7 +165,7 @@ class ScreenshotTest {
         // con otra portada: así queda la app cuando suena una canción azul
         val tint = MainActivity::class.java.getDeclaredMethod("applyAccent", Int::class.javaPrimitiveType).apply { isAccessible = true }
         val warm = MainActivity::class.java.getDeclaredField("accent").apply { isAccessible = true }.getInt(a)
-        tint.invoke(a, ArtColors.fromPixels(IntArray(1024) { 0xFF2F6BFF.toInt() }).accent); open.invoke(a, 6); shoot("avisos_azul"); tint.invoke(a, warm); open.invoke(a, 0)
+        tint.invoke(a, Palette.readable(ArtColors.fromPixels(IntArray(1024) { 0xFF2F6BFF.toInt() }).accent)); open.invoke(a, 6); shoot("avisos_azul"); tint.invoke(a, warm); open.invoke(a, 0)
         val bar = all(root, GlassBar::class.java).single()
         fun nav(label: String) { val hit = ArrayList<View>(); bar.findViewsWithText(hit, label, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION); hit.first().performClick() }
         nav("Avisos"); shoot("avisos", 1)
@@ -182,25 +182,16 @@ class ScreenshotTest {
         check(all(root, TextView::class.java).any { it.text == "Transición con bolita" }) { "atrás debe volver a Avisos" }
     }
 
-    /** Las mismas pantallas con cada paleta, para compararlas. */
-    @Test fun palettes() {
-        val app = RuntimeEnvironment.getApplication()
-        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
-        org.robolectric.Shadows.shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
-            .setNotificationListenerAccessGranted(android.content.ComponentName(app, MediaListenerService::class.java), true)
-        MainActivity.animatePreview = false
-        val before = Palette.current
-        val open = MainActivity::class.java.getDeclaredMethod("show", Int::class.javaPrimitiveType).apply { isAccessible = true }
-        for (p in Palette.ALL) {
-            Palette.current = p
-            val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
-            val dm = a.resources.displayMetrics
-            for ((t, n) in listOf(0 to "isla", 6 to "avisos", 7 to "tiempo", 4 to "modos")) {
-                open.invoke(a, t); Thread.sleep(300)
-                save(a.window.decorView, dm.widthPixels, dm.heightPixels, "pal_${p.name}_$n.png", p.bg)
-            }
+    /** Con cualquier color de portada se leen el botón (4,5:1) y el icono elegido de la barra (3:1). */
+    @Test fun coverColorsReadable() {
+        // la píldora se pinta encima en sRGB, no con la mezcla lineal de las animaciones
+        fun ch(shift: Int) = ((Palette.surface shr shift and 255) * (255 - 0x24) + (Palette.ink shr shift and 255) * 0x24) / 255
+        val pill = android.graphics.Color.rgb(ch(16), ch(8), ch(0))
+        for (hue in 0 until 360 step 5) for (sat in listOf(0.3f, 0.7f, 1f)) for (v in listOf(0.3f, 0.7f, 1f)) {
+            val c = android.graphics.Color.HSVToColor(floatArrayOf(hue.toFloat(), sat, v))
+            val a = Palette.readable(ArtColors.fromPixels(IntArray(64) { c }).accent)
+            org.junit.Assert.assertTrue("tono $hue $sat $v: ${Palette.contrast(a, Palette.onAccent)} ${Palette.contrast(a, pill)}", Palette.contrast(a, Palette.onAccent) >= 4.5f && Palette.contrast(a, pill) >= 3f)
         }
-        Palette.current = before
     }
 
     @Test fun notifSettings() {

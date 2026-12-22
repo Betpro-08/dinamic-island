@@ -41,7 +41,7 @@ class MainActivity : Activity() {
     private var statusText: TextView? = null
     private var heroTitle: TextView? = null
 
-    private val pal = Palette.current
+    private val pal = Palette
     private val surface = pal.surface
     private val dimCol = pal.dim
     private val green = pal.green
@@ -124,7 +124,7 @@ class MainActivity : Activity() {
         MediaListenerService.restoreIsland()      // si la quitaste deslizando, vuelve
         MediaListenerService.checkDaily("al abrir la app")
         KeepAliveService.sync(this)
-        MediaListenerService.coverAccent()?.let { accentGoal = it; applyAccent(it) }
+        MediaListenerService.coverAccent()?.let(pal::readable)?.let { accentGoal = it; applyAccent(it) }
         show(tab); ui.post(refresher)
     }
     override fun onPause() {
@@ -184,7 +184,7 @@ class MainActivity : Activity() {
 
     /** Pide el color de la portada y, si ha cambiado, tiñe la app poco a poco. */
     private fun followCover() {
-        val goal = MediaListenerService.coverAccent() ?: pal.accent
+        val goal = MediaListenerService.coverAccent()?.let(pal::readable) ?: pal.accent
         if (goal == accentGoal) return
         accentGoal = goal
         accentAnim?.cancel()
@@ -318,7 +318,7 @@ class MainActivity : Activity() {
     private fun demoArt(): android.graphics.Bitmap {
         val b = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
         val p = android.graphics.Paint().apply {
-            shader = android.graphics.LinearGradient(0f, 0f, 64f, 64f, if (pal.light) pal.accent else androidMix(pal.accent, pal.hero, 0.8f), pal.hero, android.graphics.Shader.TileMode.CLAMP)
+            shader = android.graphics.LinearGradient(0f, 0f, 64f, 64f, pal.mix(pal.accent, pal.hero, 0.8f), pal.hero, android.graphics.Shader.TileMode.CLAMP)
         }
         android.graphics.Canvas(b).drawRect(0f, 0f, 64f, 64f, p)
         return b
@@ -346,8 +346,8 @@ class MainActivity : Activity() {
         val card = FrameLayout(this).apply { minimumHeight = dpi(176); setPadding(0, dpi(18), 0, dpi(24)) }
         // el fondo se funde con el de la app: la isla se ve recortada sobre el color de la canción
         tinted {
-            val top = Palette.heroFor(pal, it)
-            card.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, androidMix(top, pal.bg, 0.45f), pal.bg))
+            val top = pal.heroFor(it)
+            card.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, pal.mix(top, pal.bg, 0.45f), pal.bg))
         }
         val cam = View(this).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFF050505.toInt()); setStroke(dpi(2), 0xFF2A2725.toInt()) } }
         card.addView(cam, FrameLayout.LayoutParams(dpi(11), dpi(11), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dpi(14) })
@@ -1334,7 +1334,7 @@ class MainActivity : Activity() {
     private fun cardLp() = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
     private fun padLp() = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dpi(22), dpi(10), dpi(22), dpi(6)) }
 
-    private fun ripple(r: Float) = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(pal.inkAlpha(0x33)), null,
+    private fun ripple(r: Float) = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(pal.alpha(pal.ink, 0x33)), null,
         GradientDrawable().apply { cornerRadius = dp(r); setColor(pal.ink) })
 
     /** Fila: icono opcional (0 = sin icono), título, explicación y control. Tocarla acciona su interruptor. */

@@ -31,7 +31,7 @@ class GlassBar(ctx: Context, private val source: GlassSource, items: List<Pair<I
     private var drawing = false
     private var pos = 0f                 // dónde está la marca (0 = primera pestaña)
     private var anim: android.animation.ValueAnimator? = null
-    private val pal = Palette.current
+    private val pal = Palette
     var accent = pal.accent
         set(v) { field = v; paintItems(); invalidate() }
     var selected = 0
@@ -44,7 +44,7 @@ class GlassBar(ctx: Context, private val source: GlassSource, items: List<Pair<I
         items.forEachIndexed { i, (icon, label) ->
             val b = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER
-                isClickable = true; isFocusable = true; foreground = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(pal.inkAlpha(0x22)), null,
+                isClickable = true; isFocusable = true; foreground = android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(pal.alpha(pal.ink, 0x22)), null,
                     android.graphics.drawable.GradientDrawable().apply { cornerRadius = ctx.dp(32f); setColor(Color.WHITE) }); contentDescription = label
                 setOnClickListener { onSelect(i) }
                 addView(ImageView(ctx).apply { setImageResource(icon); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }, LinearLayout.LayoutParams(ctx.dpi(24), ctx.dpi(24)))
@@ -116,15 +116,15 @@ class GlassBar(ctx: Context, private val source: GlassSource, items: List<Pair<I
         drawing = false
         paint.style = Paint.Style.FILL
         // en Android 11 no hay desenfoque: el cristal es más opaco para que se lea
-        canvas.drawColor(if (canvas.isHardwareAccelerated && Build.VERSION.SDK_INT < 31) pal.glass(0xF0) else pal.glass(0xB8))
+        canvas.drawColor(if (canvas.isHardwareAccelerated && Build.VERSION.SDK_INT < 31) pal.alpha(pal.surface, 0xF0) else pal.alpha(pal.surface, 0xB8))
         // marca de la pestaña elegida
         val m = context.dp(6f); val cw = (w - 2 * m) / row.childCount
-        paint.color = pal.inkAlpha(if (pal.light) 0x1C else 0x24)
+        paint.color = pal.alpha(pal.ink, 0x24)
         canvas.drawRoundRect(m + cw * pos, m, m + cw * (pos + 1), h - m, h / 2, h / 2, paint)
         canvas.restore()
         // filo de luz: más claro arriba, como el canto de un cristal
         paint.color = Color.WHITE; paint.style = Paint.Style.STROKE; paint.strokeWidth = context.dp(1f)
-        paint.shader = LinearGradient(0f, 0f, 0f, h, if (pal.light) intArrayOf(0xF0FFFFFF.toInt(), 0x33000000, 0x40000000) else intArrayOf(0x80FFFFFF.toInt(), 0x1FFFFFFF, 0x40FFFFFF), null, Shader.TileMode.CLAMP)
+        paint.shader = LinearGradient(0f, 0f, 0f, h, intArrayOf(0x80FFFFFF.toInt(), 0x1FFFFFFF, 0x40FFFFFF), null, Shader.TileMode.CLAMP)
         val i = paint.strokeWidth / 2
         canvas.drawRoundRect(i, i, w - i, h - i, h / 2, h / 2, paint)
         paint.shader = null
