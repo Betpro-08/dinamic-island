@@ -10,7 +10,7 @@ Este documento es el traspaso de la conversación en la que se hizo la app. Expl
 
 - Repositorio: https://github.com/Betpro-08/dinamic-island (público, rama `main`).
 - Paquete (applicationId): `com.dinamicisland.app`.
-- Versión actual: **2.9** (versionCode **19**).
+- Versión actual: **2.22** (versionCode **33**).
 - El usuario habla español: toda la interfaz y los mensajes van en español.
 
 ### Lo que hace hoy
@@ -98,7 +98,7 @@ Este documento es el traspaso de la conversación en la que se hizo la app. Expl
 | `Persistent.kt` | Notificación fija (canal `isla_fija`, id 4242) y `SummonActivity` (sin pantalla: recibe el toque, llama a `summon()` y se cierra). |
 | `ModeDetector.kt` | Qué modos están activos y qué app está delante (con acceso de uso). Detecta juegos por categoría y por las librerías del motor. |
 | `Prefs.kt` | Todos los ajustes (SharedPreferences `dinamic_island`). |
-| `MainActivity.kt` | Ajustes. Pestañas: 0 Inicio, 1 Isla, 7 Tiempo, 2 Letras, 3 Apps, 4 Modos; 5 juegos y 6 notificaciones son subpantallas. Se puede abrir en una pestaña con el extra `tab`. |
+| `MainActivity.kt` | Ajustes. Barra inferior: 0 Isla, 6 Avisos, 7 Tiempo, 2 Música. Subpantallas: 3 apps excluidas, 4 modos, 5 juegos, 8 Pausa, 9 avisos diarios, 10 apps que salen. Se puede abrir en una pantalla con el extra `tab`. |
 
 ### Flujo de una notificación
 
@@ -343,3 +343,11 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 
 - `updateColors()` comparaba con la clave de la canción anterior (se llama antes de actualizar `trackKey`) y descartaba el color si la portada llegaba en el primer aviso: se quedaba el genérico o el de la canción previa. Ahora comprueba que la portada siga siendo la misma. Prueba: `SongColorTest`.
 - El color se calcula en su propio hilo (`colorIo`): antes hacía cola detrás de la búsqueda de la letra por internet.
+
+## 2.22 — Pantallas de la app rediseñadas
+
+- `Palette.kt`: azul noche y celeste. Con música, el acento sale de la portada (`coverAccent()`), aclarado lo justo para que se lea (`readable()`, prueba `coverColorsReadable`).
+- `GlassBar.kt`: barra inferior flotante semitransparente con desenfoque (Android 12+) y lente en los bordes (Android 13+; si no compila, queda solo el desenfoque). En Android 11 es casi opaca. Las capturas de las pruebas usan un desenfoque por software; `glassHardware` prueba el de verdad.
+- Letra Rubik (licencia OFL) e iconos propios `g_*.xml` en lugar de emojis. La isla flotante no ha cambiado.
+- La vista previa enseña la canción que suena, con su portada; sin música, una de ejemplo.
+- Apps excluidas y Modos están dentro de Isla > «Cuándo se muestra».
