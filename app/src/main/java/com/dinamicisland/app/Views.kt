@@ -420,3 +420,12 @@ class ThemeDot(ctx: Context, private val theme: Palette, private val now: Palett
         if (on) { p.strokeWidth = context.dp(2.5f); p.color = now.ink; c.drawCircle(x, r, r - context.dp(1.5f), p) }
     }
 }
+
+/** Al pulsar, la vista se encoge un poco y vuelve. */
+fun pressAnimator() = android.animation.StateListAnimator().apply {
+    fun scale(to: Float, ms: Long) = android.animation.ObjectAnimator.ofPropertyValuesHolder(null as Any?,
+        android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, to), android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, to),
+    ).apply { duration = ms; interpolator = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f) }
+    addState(intArrayOf(android.R.attr.state_pressed), scale(0.9f, 110))
+    addState(intArrayOf(), scale(1f, 240))
+}

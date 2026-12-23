@@ -98,18 +98,34 @@ class SubPill(ctx: Context, color: Int, private val radius: Float = -1f) : Frame
         }
     }
 
+    /** Como [appear], pero si se estaba cerrando sigue desde donde está, sin saltos. */
+    fun reopen(done: (() -> Unit)? = null) {
+        if (!open) { appear(done = done); return }
+        anim?.cancel()
+        val e0 = ex; val p0 = pop; val a0 = contentAlpha()
+        anim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 420
+            interpolator = PathInterpolator(0.2f, 0.9f, 0.2f, 1f)
+            addUpdateListener { val f = it.animatedValue as Float; set(e0 + (1 - e0) * f, p0 + (1 - p0) * f); content(maxOf(a0, ((f - 0.35f) / 0.65f).coerceIn(0f, 1f))) }
+            addListener(end { content(1f); done?.invoke() })
+            start()
+        }
+    }
+
+    private fun contentAlpha() = if (childCount > 0) getChildAt(0).alpha else 1f
+
     /** Se cierra a la bolita y la bolita se encoge. */
     fun disappear(delay: Long = 0, done: (() -> Unit)? = null) {
         anim?.cancel()
         if (visibility != VISIBLE) { done?.invoke(); return }
-        val e0 = ex
+        val e0 = ex; val p0 = pop; val a0 = contentAlpha()
         anim = ValueAnimator.ofFloat(0f, 1f).apply {
             startDelay = delay
             duration = 260
             interpolator = PathInterpolator(0.4f, 0f, 0.2f, 1f)
-            addUpdateListener { set(e0 * (1 - it.animatedValue as Float), 1f); content((1 - it.animatedFraction / 0.55f).coerceIn(0f, 1f)) }
+            addUpdateListener { set(e0 * (1 - it.animatedValue as Float), p0); content(a0 * (1 - it.animatedFraction / 0.55f).coerceIn(0f, 1f)) }
             addListener(end {
-                anim = ValueAnimator.ofFloat(1f, 0f).apply {
+                anim = ValueAnimator.ofFloat(p0, 0f).apply {
                     duration = 200
                     interpolator = AccelerateInterpolator(1.4f)
                     addUpdateListener { set(0f, it.animatedValue as Float) }

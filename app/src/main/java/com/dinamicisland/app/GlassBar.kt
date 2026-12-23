@@ -59,15 +59,6 @@ class GlassBar(ctx: Context, private val pal: Palette, private val source: Glass
         paintItems()
     }
 
-    /** Al pulsar, el icono y su nombre se encogen un poco y vuelven. */
-    private fun pressAnimator() = android.animation.StateListAnimator().apply {
-        fun scale(to: Float, ms: Long) = android.animation.ObjectAnimator.ofPropertyValuesHolder(null as Any?,
-            android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, to), android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, to),
-        ).apply { duration = ms; interpolator = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.2f, 1f) }
-        addState(intArrayOf(android.R.attr.state_pressed), scale(0.9f, 110))
-        addState(intArrayOf(), scale(1f, 240))
-    }
-
     /** Con teclado, un borde del tamaño exacto de la marca. Con el dedo no aparece. */
     private fun focusRing() = android.graphics.drawable.StateListDrawable().apply {
         val ring = android.graphics.drawable.GradientDrawable().apply { cornerRadius = context.dp(26f); setStroke(context.dpi(2), pal.ink) }

@@ -10,7 +10,7 @@ Este documento es el traspaso de la conversación en la que se hizo la app. Expl
 
 - Repositorio: https://github.com/Betpro-08/dinamic-island (público, rama `main`).
 - Paquete (applicationId): `com.dinamicisland.app`.
-- Versión actual: **2.24** (versionCode **35**).
+- Versión actual: **2.25** (versionCode **36**).
 - El usuario habla español: toda la interfaz y los mensajes van en español.
 
 ### Lo que hace hoy
@@ -364,3 +364,10 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 - Cada tema tiene su estilo en `themes.xml` (arranque, cursor, ventanas emergentes). Si se toca un color hay que cambiarlo en los dos sitios.
 - En Claro, `WeatherIconView.onLight` oscurece las nubes. La isla flotante no cambia con el tema: es negra o del color de la portada.
 - Pruebas en `ScreenshotTest`: `themes`, `coverColorsReadable` (contraste en los seis temas) y `weatherOnLight`.
+
+## 2.25 — Ajustar el momento de la letra
+
+- Con la isla abierta y la letra a la vista hay un botón pequeño de reloj. Despliega debajo una píldora (`syncPill`, una `SubPill` como las de estudio) con − y +: cada toque atrasa o adelanta la letra 0,25 s, hasta 10 s.
+- El ajuste se guarda por canción (título completo y artista) en las preferencias `lyrics_offset` (`LyricsStore.offset`). Solo mueve la letra (`lyrPos` en `IslandView.tick`), no la barra ni la canción.
+- La píldora se recoge con la isla, al ocultar la letra o si la canción siguiente no tiene. `SubPill.reopen` la abre a medio cierre sin saltos.
+- Prueba: `LyricsSyncTest`.

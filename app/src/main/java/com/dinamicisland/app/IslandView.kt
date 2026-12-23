@@ -108,6 +108,20 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
     private val bLyrics = ImageView(ctx)
     private val bLyricsBg = GradientDrawable().apply { shape = GradientDrawable.OVAL }
     private var lyricsOn = Prefs.lyricsVisible(ctx)
+
+    // --- ajuste de la letra: botón de reloj y píldora − / + debajo de la isla ---
+    private val bSync = ImageView(ctx)
+    private val bSyncBg = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+    private val syncPill = SubPill(ctx, Color.BLACK)
+    private val syncLabel = TextView(ctx)
+    private val syncValue = TextView(ctx)
+    private val syncMinus = ImageView(ctx)
+    private val syncPlus = ImageView(ctx)
+    var syncOpen = false
+        private set
+    /** Lo que se adelanta (+) o se atrasa (−) la letra de esta canción, en ms. */
+    private var lyricsOffset = 0L
+    private var lastPos = 0L
     private var lyricsFrac = 0f          // 0 = letra plegada, 1 = letra visible
     private var lyricsAnim: ValueAnimator? = null
     private val lPrev = KaraokeView(ctx, 14f, false).apply { baseColor = 0x66FFFFFF }
@@ -273,6 +287,14 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         bLyrics.setPadding(ctx.dpi(8), ctx.dpi(8), ctx.dpi(8), ctx.dpi(8))
         bLyrics.contentDescription = "Mostrar u ocultar la letra"
         bLyrics.setOnClickListener { toggleLyrics() }
+        bSync.setImageResource(R.drawable.ic_lyrics_sync)
+        bSync.background = bSyncBg
+        bSync.setPadding(ctx.dpi(8), ctx.dpi(8), ctx.dpi(8), ctx.dpi(8))
+        bSync.contentDescription = "Ajustar el momento de la letra"
+        bSync.stateListAnimator = pressAnimator()
+        bSync.visibility = GONE
+        bSync.setOnClickListener { actions.onExpandedChanged(true); setSyncOpen(!syncOpen, animate = true) }
+        head.addView(bSync, LinearLayout.LayoutParams(ctx.dpi(36), ctx.dpi(36)).apply { rightMargin = ctx.dpi(8) })
         head.addView(bLyrics, LinearLayout.LayoutParams(ctx.dpi(36), ctx.dpi(36)).apply { rightMargin = ctx.dpi(12) })
         head.addView(eWave, LinearLayout.LayoutParams(ctx.dpi(20), ctx.dpi(16)))
         head.setOnClickListener { setExpanded(false) }
@@ -337,6 +359,7 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         buildPet(ctx)
         notif.addView(study.head, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(study.subs, LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        buildSync(ctx)
         clipChildren = false; clipToPadding = false
         notif.isClickable = true
         notif.setOnClickListener { actions.onNotifTapped() }
@@ -411,6 +434,7 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         expanded.setPadding(p, c.dpi(16), p, c.dpi(14))
         expanded.layoutParams = FrameLayout.LayoutParams(expandedW, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
         (study.subs.layoutParams as? LayoutParams)?.let { it.width = expandedW; study.subs.layoutParams = it }
+        syncPill.layoutParams = (syncPill.layoutParams as LayoutParams).apply { width = expandedW - c.dpi(112) }
         gen++; anim?.cancel(); morphing = false
         pill.scaleX = 1f; pill.scaleY = 1f; pill.alpha = 1f
         setLayerInstant(layer)
@@ -454,6 +478,8 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         bar.setColors(c.accent, c.accent2)
         bPlay.setColorFilter(c.bg2, PorterDuff.Mode.SRC_IN)
         if (lyricsOn) bLyrics.setColorFilter(c.bg2, PorterDuff.Mode.SRC_IN)
+        if (syncOpen) bSync.setColorFilter(c.bg2, PorterDuff.Mode.SRC_IN)
+        syncPill.color = c.bg
     }
 
     private fun measureExpanded(): Int {
@@ -476,9 +502,11 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
 
     /** Las sub-islas cuelgan justo debajo de la isla. */
     private fun placeSubs(h: Int) {
-        val lp = study.subs.layoutParams as? LayoutParams ?: return
         val top = h + context.dpi(10)
-        if (lp.topMargin != top) { lp.topMargin = top; study.subs.layoutParams = lp }
+        for (v in listOf(study.subs, syncPill)) {
+            val lp = v.layoutParams as? LayoutParams ?: continue
+            if (lp.topMargin != top) { lp.topMargin = top; v.layoutParams = lp }
+        }
     }
 
     /** La isla se «traga» una sub-isla: un latido corto. */
@@ -539,7 +567,7 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
     /** Vuelve al estado de reposo (compacta) al quitar la ventana. */
     fun reset() {
         gen++; anim?.cancel(); enterAnim?.cancel(); morphing = false
-        study.hideSubsNow()
+        study.hideSubsNow(); setSyncOpen(false, animate = false)
         pill.scaleX = 1f; pill.scaleY = 1f; pill.alpha = 1f
         if (layer == Layer.EXPANDED) actions.onExpandedChanged(false)
         setLayerInstant(Layer.COMPACT)
@@ -622,6 +650,7 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         pill.scaleX = 1f; pill.scaleY = 1f
         gulpAnim?.cancel()
         if (to != Layer.NOTIF || viaBall) study.hideSubsNow()
+        if (to != Layer.EXPANDED) setSyncOpen(false, animate)
         if (to == Layer.COMPACT) setCompactWidth(compactTargetW)
         if (!animate || !isAttachedToWindow) {
             atBall?.invoke(); finish(to); if (to == Layer.NOTIF) { enterAnim?.cancel(); notifEnter(1f) }; done?.invoke(); return
@@ -719,7 +748,7 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         val g = ++gen
         anim?.cancel(); widthAnim?.cancel()
         morphing = true
-        study.hideSubsNow()
+        study.hideSubsNow(); setSyncOpen(false, animate = true)
         if (!isAttachedToWindow) { done(); return }
         toBall(g) {
             anim = ValueAnimator.ofFloat(1f, 0f).apply {
@@ -986,7 +1015,12 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { if (!canSwipe()) return false; startTracking(e); return true }
+            MotionEvent.ACTION_DOWN -> {
+                // a los lados de la píldora de la letra ya es «fuera»: recoge la isla
+                if (syncOpen && isExpanded && e.y > pill.bottom && (e.x < syncPill.left || e.x > syncPill.right)) { setExpanded(false); return true }
+                if (!canSwipe()) return false
+                startTracking(e); return true
+            }
             MotionEvent.ACTION_MOVE -> {
                 if (!tracking) return false
                 track(e)
@@ -1039,6 +1073,8 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         if (tDur.text.toString() != durText) tDur.text = durText
         val lyricsChanged = prevState?.lyrics !== s.lyrics || prevState?.title != s.title
         if (lyricsChanged) lastIndex = Int.MIN_VALUE
+        if (prevState?.title != s.title || prevState.artist != s.artist) { lyricsOffset = LyricsStore.offset(context, s.title, s.artist); paintSync() }
+        updateSyncButton()
         bLyrics.visibility = if (s.lyrics == null) GONE else VISIBLE
         updateLyricsButton()
         animateLyrics(showLyrics(), animate = prevState != null)
@@ -1066,6 +1102,8 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
     /** Se llama en cada fotograma: avanza la letra y la barra de forma continua. */
     fun tick(posMs: Long) {
         val s = last ?: return
+        lastPos = posMs
+        val lyrPos = posMs + lyricsOffset
         val lyr = if (lyricsOn) s.lyrics else null
         if (lyr == null) {
             val t = if (s.artist.isNotBlank()) "${s.title} · ${s.artist}" else s.title
@@ -1075,9 +1113,9 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
                 updateCompactWidth(animate = true)
             }
         } else {
-            val i = LrcParser.indexAt(lyr, posMs)
+            val i = LrcParser.indexAt(lyr, lyrPos)
             fun line(k: Int) = if (k in lyr.indices) lyr[k].text.ifBlank { "♪" } else ""
-            val p = if (i >= 0) LrcParser.progressAt(lyr, i, posMs) else 0f
+            val p = if (i >= 0) LrcParser.progressAt(lyr, i, lyrPos) else 0f
             val cur = if (i >= 0) line(i) else "♪"
             val karaoke = i >= 0 && cur != "♪"
             if (i != lastIndex) {
@@ -1112,7 +1150,7 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         lyricsOn = !lyricsOn
         Prefs.setLyricsVisible(context, lyricsOn)
         actions.onExpandedChanged(true)       // cuenta como interacción (no se recoge sola)
-        updateLyricsButton()
+        updateLyricsButton(); updateSyncButton()
         lastIndex = Int.MIN_VALUE             // la línea compacta pasa a título / letra con su transición
         last?.let { tick(it.posMs) }
         animateLyrics(showLyrics(), animate = true)
@@ -1121,6 +1159,76 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
     private fun updateLyricsButton() {
         bLyricsBg.setColor(if (lyricsOn) Color.WHITE else 0x26FFFFFF)
         bLyrics.setColorFilter(if (lyricsOn) shown.bg2 else 0xCCFFFFFF.toInt(), PorterDuff.Mode.SRC_IN)
+    }
+
+    // ------------------------------------------------------------ ajuste de la letra
+
+    private fun buildSync(ctx: Context) {
+        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(ctx.dpi(6), 0, ctx.dpi(6), 0) }
+        fun button(b: ImageView, icon: Int, label: String, step: Long) {
+            b.setImageResource(icon)
+            b.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x26FFFFFF) }
+            b.setPadding(ctx.dpi(11), ctx.dpi(11), ctx.dpi(11), ctx.dpi(11))
+            b.contentDescription = label
+            b.stateListAnimator = pressAnimator()
+            b.setOnClickListener { shiftLyrics(step) }
+            row.addView(b, LinearLayout.LayoutParams(ctx.dpi(46), ctx.dpi(46)))
+        }
+        button(syncMinus, R.drawable.ic_minus, "Atrasar la letra 0,25 segundos", -LyricsStore.OFFSET_STEP)
+        val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE }
+        syncLabel.setTextColor(0xD9FFFFFF.toInt()); syncLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        syncValue.setTextColor(Color.WHITE); syncValue.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        syncValue.typeface = Typeface.DEFAULT_BOLD; syncValue.fontFeatureSettings = "tnum"
+        for (t in listOf(syncLabel, syncValue)) { t.gravity = Gravity.CENTER; t.maxLines = 1; t.includeFontPadding = false; col.addView(t, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)) }
+        (syncValue.layoutParams as LinearLayout.LayoutParams).topMargin = ctx.dpi(3)
+        row.addView(col, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        button(syncPlus, R.drawable.ic_plus, "Adelantar la letra 0,25 segundos", LyricsStore.OFFSET_STEP)
+        syncPill.addView(row, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        syncPill.hideNow()
+        // el margen de abajo deja sitio al rebote: la ventana acaba justo donde acaba la píldora
+        addView(syncPill, LayoutParams(ctx.dpi(260), ctx.dpi(58), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = ctx.dpi(10) })
+        paintSync()
+    }
+
+    /** Se guarda con cada toque, solo para esta canción. */
+    private fun shiftLyrics(step: Long) {
+        val s = last ?: return
+        actions.onExpandedChanged(true)
+        val v = (lyricsOffset + step).coerceIn(-LyricsStore.OFFSET_MAX, LyricsStore.OFFSET_MAX)
+        if (v == lyricsOffset) return
+        lyricsOffset = v
+        LyricsStore.setOffset(context, s.title, s.artist, v)
+        paintSync()
+        tick(lastPos)
+    }
+
+    private fun paintSync() {
+        syncLabel.text = when { lyricsOffset > 0 -> "Letra adelantada"; lyricsOffset < 0 -> "Letra atrasada"; else -> "Letra sin ajustar" }
+        syncValue.text = "%.2f s".format(java.util.Locale("es", "ES"), kotlin.math.abs(lyricsOffset) / 1000f)
+        syncMinus.imageAlpha = if (lyricsOffset <= -LyricsStore.OFFSET_MAX) 90 else 255
+        syncPlus.imageAlpha = if (lyricsOffset >= LyricsStore.OFFSET_MAX) 90 else 255
+    }
+
+    /** El botón solo está cuando se ve una letra que ajustar. */
+    private fun updateSyncButton() {
+        bSync.visibility = if (showLyrics()) VISIBLE else GONE
+        if (!showLyrics()) setSyncOpen(false, animate = true)
+        bSyncBg.setColor(if (syncOpen) Color.WHITE else 0x26FFFFFF)
+        bSync.setColorFilter(if (syncOpen) shown.bg2 else 0xCCFFFFFF.toInt(), PorterDuff.Mode.SRC_IN)
+    }
+
+    private fun setSyncOpen(open: Boolean, animate: Boolean) {
+        val anim = animate && isAttachedToWindow
+        if (open == syncOpen) { if (!open && !anim) syncPill.hideNow(); return }
+        if (open && (!isExpanded || !showLyrics())) return
+        syncOpen = open
+        updateSyncButton()
+        placeSubs(pill.layoutParams.height)
+        when {
+            open -> if (anim) syncPill.reopen() else syncPill.showNow()
+            anim -> syncPill.disappear()
+            else -> syncPill.hideNow()
+        }
     }
 
     /** Pliega o despliega el bloque de letra; la isla expandida cambia de alto a la vez. */

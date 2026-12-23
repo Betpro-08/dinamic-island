@@ -26,5 +26,22 @@ object LyricsStore {
         if (f.exists()) LrcParser.parse(f.readText()).takeIf { it.isNotEmpty() } else null
     }.getOrNull()
 
+    // ---- ajuste de cada canción: ms que se adelanta (+) o se atrasa (-) su letra
+
+    const val OFFSET_STEP = 250L
+    const val OFFSET_MAX = 10_000L
+
+    private fun offsets(c: Context) = c.getSharedPreferences("lyrics_offset", Context.MODE_PRIVATE)
+
+    /** Con el título completo: un directo o un remix no comparten ajuste con la original. */
+    private fun offsetKey(title: String, artist: String) = norm(title) + "|" + norm(artist)
+
+    fun offset(c: Context, title: String, artist: String): Long = offsets(c).getLong(offsetKey(title, artist), 0L)
+
+    fun setOffset(c: Context, title: String, artist: String, ms: Long) {
+        val k = offsetKey(title, artist)
+        offsets(c).edit().apply { if (ms == 0L) remove(k) else putLong(k, ms) }.apply()
+    }
+
     fun count(c: Context) = dir(c).listFiles()?.size ?: 0
 }
