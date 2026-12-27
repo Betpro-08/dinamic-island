@@ -67,12 +67,13 @@ class QuietTest {
         // una notificación normal la oculta «No molestar»...
         assertFalse(c.postNotification(IslandNotif("n1", "com.whatsapp", "WhatsApp", "Ana", "Hola", null, null)))
         assertEquals("Modo activo: No molestar", c.lastReject)
-        // ...pero la del día de estudio sale, y entonces se marca como hecha
+        // ...pero la del día de estudio sale, y al abrirse se marca como hecha
         assertFalse(Daily.doneToday(app, Daily.STUDY))
         c.pendingDailyStudy = true
         assertTrue(c.postNotification(Pausa.studyNotif(app)))
-        assertTrue(Daily.doneToday(app, Daily.STUDY))
+        assertFalse("la bolita aún no cuenta (2.26)", Daily.doneToday(app, Daily.STUDY))
         ShadowLooper.idleMainLooper(10, java.util.concurrent.TimeUnit.SECONDS)
+        assertTrue(Daily.doneToday(app, Daily.STUDY))
         nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
         c.destroy()
     }

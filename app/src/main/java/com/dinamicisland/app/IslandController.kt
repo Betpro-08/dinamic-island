@@ -98,7 +98,9 @@ class IslandController(base: Context) : IslandActions {
                 // con la pantalla apagada los temporizadores se paran: si no se olvidan, saldrían al encenderla
                 pendingUpdate = null
                 notifQueue.removeAll { !isDaily(it) }
-                if (currentNotif != null && !isDaily(currentNotif)) { main.removeCallbacks(endNotif); currentNotif = null; resumeExpanded = false }
+                // el tiempo que no llegó a abrirse no se da por mostrado: saldrá al volver a desbloquear
+                val unseen = currentNotif?.wx != null && pendingDailyWx
+                if (currentNotif != null && (!isDaily(currentNotif) || unseen)) { main.removeCallbacks(endNotif); currentNotif = null; resumeExpanded = false }
                 removeNow()         // no se ve: sin animación, que se quedaría a medias
                 if (currentNotif == null && notifQueue.isNotEmpty()) notifQueue.clear()
             }
@@ -447,7 +449,7 @@ class IslandController(base: Context) : IslandActions {
         render()
         // nace como una bolita en el centro y se abre
         val notifNow = currentNotif != null
-        v.appear(if (notifNow) Layer.NOTIF else Layer.COMPACT) { if (notifNow) restartNotifTimer(durFor(currentNotif, false)) }
+        v.appear(if (notifNow) Layer.NOTIF else Layer.COMPACT) { if (notifNow) currentNotif?.let { onShown(it); restartNotifTimer(durFor(it, false)) } }
         startFrames()
     }
 
@@ -641,10 +643,8 @@ class IslandController(base: Context) : IslandActions {
             evaluate()
             if (!shown) { lastReject = hiddenReason() ?: "No se pudo abrir la ventana"; currentNotif = null; notifQueue.clear(); evaluate(); return }
             restartNotifTimer(durFor(n, false) + 1500)       // por si acaso; se reinicia al terminar de abrirse
-            onShown(n)
             return
         }
-        onShown(n)
         val musicOn = blockedReason(false) == null
         if (v.isExpanded) { resumeExpanded = true; v.notifyCollapsedForNotif() }
         if (Prefs.notifBall(ctx)) {
@@ -652,16 +652,20 @@ class IslandController(base: Context) : IslandActions {
             v.morph(Layer.NOTIF, viaBall = true, atBall = {
                 v.setNotifContent(n)
                 v.setScheme(notifScheme, durationMs = ballColorMs())
-            }) { restartNotifTimer(durFor(n, musicOn)) }
+            }) { onShown(n); restartNotifTimer(durFor(n, musicOn)) }
             restartNotifTimer(durFor(n, musicOn) + 3500)
         } else {
             v.setScheme(notifScheme)
             v.showNotif(n, animate = true)
+            onShown(n)
             restartNotifTimer(durFor(n, false))
         }
     }
 
-    /** Diarias pendientes: solo se dan por hechas cuando de verdad se abren en pantalla. */
+    /** ¿Hay una diaria puesta o esperando turno? */
+    fun hasDaily() = isDaily(currentNotif) || notifQueue.any { isDaily(it) }
+
+    /** Diarias pendientes: solo se dan por hechas cuando la tarjeta se ha abierto entera. */
     var pendingDailyStudy = false
     var pendingDailyWx = false
 
@@ -695,7 +699,11 @@ class IslandController(base: Context) : IslandActions {
 
     private fun finishNotif() {
         main.removeCallbacks(endNotif)
-        if (currentNotif == null) return
+        val old = currentNotif ?: return
+        if ((old.wx != null && pendingDailyWx) || (old.study != null && pendingDailyStudy)) {
+            Morning.log(ctx, "${old.app}: se cerró antes de abrirse del todo, se reintenta")
+            MediaListenerService.instance?.retryDaily()
+        }
         currentNotif = null
         val v = island
         if (notifQueue.isNotEmpty()) { nextNotif(); return }
@@ -744,9 +752,12 @@ class IslandController(base: Context) : IslandActions {
         finishNotif()
     }
 
-    /** Tocar fuera durante la notificación: la quita y la isla vuelve a su tamaño normal. */
+    /**
+     * Tocar fuera durante la notificación: la quita y la isla vuelve a su tamaño normal.
+     * Las diarias no: salen al desbloquear, justo cuando se está tocando la pantalla. Tampoco una que aún se está abriendo.
+     */
     override fun onNotifDismissed() {
-        if (currentNotif?.study != null) return        // tocar fuera no la quita: se desliza a un lado
+        if (isDaily(currentNotif) || island?.busy == true) return        // se quitan deslizando a un lado
         resumeExpanded = false; finishNotif()
     }
 

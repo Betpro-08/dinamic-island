@@ -10,7 +10,7 @@ Este documento es el traspaso de la conversación en la que se hizo la app. Expl
 
 - Repositorio: https://github.com/Betpro-08/dinamic-island (público, rama `main`).
 - Paquete (applicationId): `com.dinamicisland.app`.
-- Versión actual: **2.25** (versionCode **36**).
+- Versión actual: **2.26** (versionCode **37**).
 - El usuario habla español: toda la interfaz y los mensajes van en español.
 
 ### Lo que hace hoy
@@ -371,3 +371,9 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 - El ajuste se guarda por canción (título completo y artista) en las preferencias `lyrics_offset` (`LyricsStore.offset`). Solo mueve la letra (`lyrPos` en `IslandView.tick`), no la barra ni la canción.
 - La píldora se recoge con la isla, al ocultar la letra o si la canción siguiente no tiene. `SubPill.reopen` la abre a medio cierre sin saltos.
 - Prueba: `LyricsSyncTest`.
+
+## 2.26 — El tiempo de la mañana ya no se queda en la bolita
+
+- Cualquier toque fuera de la isla quitaba la tarjeta del tiempo, incluso mientras era una bolita. Al desbloquear se toca la pantalla enseguida, así que se cerraba y entraba la siguiente. Ahora las diarias no se quitan tocando fuera (solo deslizando, o a los 9 s la del tiempo) y ninguna notificación se quita mientras se está abriendo.
+- Una diaria se da por mostrada al terminar de abrirse (`onShown` en el `done` de la animación), no al salir la bolita. Si se cierra antes, se apunta en el Registro y se reintenta a los 30 s (`retryDaily`); si se apaga la pantalla, sale en el siguiente desbloqueo.
+- Prueba: `MorningTouchTest`.

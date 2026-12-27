@@ -234,6 +234,7 @@ class MediaListenerService : NotificationListenerService() {
     private var wxBusy = false
     private var wxRetries = 0
     private val wxRetry = Runnable { maybeDaily("reintento") }
+    fun retryDaily() { main.removeCallbacks(wxRetry); main.postDelayed(wxRetry, 30_000) }
     private val dailyCheck = Runnable { maybeDaily("a su hora") }
 
     /**
@@ -260,6 +261,8 @@ class MediaListenerService : NotificationListenerService() {
             }
             scheduleNextDaily(); return
         }
+        // con una diaria puesta (o a medio abrir) no se vuelve a pedir lo mismo: se mira luego
+        if (controller?.hasDaily() == true) { retryDaily(); return }
         if (Daily.STUDY in due) Morning.log(this, "Día de estudio ($why)")
         wxBusy = true
         main.removeCallbacks(wxRetry)
