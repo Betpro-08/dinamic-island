@@ -121,6 +121,14 @@ class LyricStageTest {
         assertEquals(LyricTheme.LOVE, LyricThemes.of("¡Corazón,", true)); assertEquals(LyricTheme.LOVE, LyricThemes.of("heart's", false))
         assertEquals(LyricTheme.RAIN, LyricThemes.of("Lluvia", true)); assertEquals(LyricTheme.SEA, LyricThemes.of("sea", false))
         assertNull("«sea» en español no es el mar", LyricThemes.of("sea", true)); assertNull(LyricThemes.of("mesa", true))
+        fun es(t: String) = StagePlan.build(LrcParser.parse("[00:01.00]de la que no me\n[00:05.00]$t"), 9000, 1).last { it.line != null }.line!!.theme
+        assertEquals(LyricTheme.LOVE, es("Yo te quiero a ti")); assertNull(es("Quiero irme de aquí"))
+        assertEquals(LyricTheme.SUN, es("Por la mañana temprano")); assertNull(es("Mañana me voy"))
+        assertEquals(LyricTheme.SUN, es("Es de día")); assertNull(es("Un día más")); assertNull(es("Hace días que no"))
+        assertEquals(LyricTheme.NIGHT, es("Volver a soñar")); assertEquals("ñ en dos piezas", LyricTheme.NIGHT, es("Volver a son\u0303ar")); assertNull(es("Va a sonar el móvil"))
+        assertEquals(LyricTheme.FIRE, es("Todo en llamas")); assertNull(es("Por qué no me llamas"))
+        assertNull(LyricThemes.of("blue", false)); assertNull(LyricThemes.of("blues", false))
+        assertEquals("frase en inglés en una canción en español", LyricTheme.RAIN, es("and you in the rain"))
         assertTrue(LyricThemes.isSpanish(lrc)); assertFalse(LyricThemes.isSpanish(LrcParser.parse("[00:01.00]and you are the one for me")))
     }
 }

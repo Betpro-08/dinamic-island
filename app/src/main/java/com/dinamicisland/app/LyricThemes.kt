@@ -9,19 +9,19 @@ object LyricThemes {
     private fun w(s: String) = s.split(" ").toHashSet()
 
     private val es = mapOf(
-        LyricTheme.LOVE to w("amor amores amo ama amas amar amarte amaba amada amado amante quiero quererte querer corazon corazones beso besos besar besarte besame enamorado enamorada enamore carino labios abrazo abrazame"),
+        LyricTheme.LOVE to w("amor amores amo ama amas amar amarte amaba amada amado amante quererte querer corazon corazones beso besos besar besarte besame enamorado enamorada enamore cariño labios abrazo abrazame"),
         LyricTheme.TEARS to w("llorar lloro llora lloras llorando llore llorado llanto lagrima lagrimas triste tristeza pena penas dolor duele dolia"),
         LyricTheme.RAIN to w("lluvia llueve llover lloviendo llovia tormenta tormentas relampago trueno charco paraguas aguacero"),
-        LyricTheme.NIGHT to w("noche noches luna estrella estrellas medianoche madrugada anochece oscuridad cielo dormir sueno suenos sonar"),
-        LyricTheme.FIRE to w("fuego arde arder ardiendo quema quemar quemando quemas llama llamas incendio ceniza cenizas infierno chispa candela"),
-        LyricTheme.SUN to w("sol verano amanecer amanece manana dia dias luz calor brilla brillar brillas"),
+        LyricTheme.NIGHT to w("noche noches luna estrella estrellas medianoche madrugada anochece oscuridad cielo dormir sueño sueños soñar soñando soñe"),
+        LyricTheme.FIRE to w("fuego arde arder ardiendo quema quemar quemando quemas incendio ceniza cenizas infierno chispa candela"),
+        LyricTheme.SUN to w("sol verano amanecer amanece luz calor brilla brillar brillas"),
         LyricTheme.SEA to w("mar mares oceano ola olas playa playas arena barco marea nadar costa orilla rio"),
         LyricTheme.SNOW to w("nieve nevar invierno frio fria hielo helado congelado navidad"),
         LyricTheme.MUSIC to w("bailar baila bailo bailas bailando baile cancion canciones cantar canta canto musica ritmo guitarra discoteca"),
     )
     private val en = mapOf(
         LyricTheme.LOVE to w("love loved loves lover lovers loving lovin heart hearts kiss kissed kisses kissing lips darling sweetheart valentine romance"),
-        LyricTheme.TEARS to w("cry cried cries crying cryin tear tears sad sadness sorrow weep weeping hurt hurts pain blue blues"),
+        LyricTheme.TEARS to w("cry cried cries crying cryin tear tears sad sadness sorrow weep weeping hurt hurts pain"),
         LyricTheme.RAIN to w("rain rains raining rainy storm storms thunder lightning umbrella"),
         LyricTheme.NIGHT to w("night nights tonight midnight moon moonlight star stars starlight dark darkness sky dream dreams dreaming sleep"),
         LyricTheme.FIRE to w("fire fires burn burns burning burned flame flames ashes hell spark sparks"),
@@ -30,22 +30,36 @@ object LyricThemes {
         LyricTheme.SNOW to w("snow snowing winter cold ice icy freeze freezing frozen christmas"),
         LyricTheme.MUSIC to w("dance dances dancing dancin danced song songs sing singing sang music rhythm beat guitar melody"),
     )
-    private val esCommon = w("que de la el y no me tu es mi en un una lo se te con por si los las para como yo")
-    private val enCommon = w("the and you i to my it of a in that is for on be your me but with we all don't i'm")
+    /** Palabras con varios sentidos: solo cuentan si justo antes va una de estas. */
+    private val esAfter = mapOf(
+        "quiero" to (w("te") to LyricTheme.LOVE),
+        "mañana" to (w("la") to LyricTheme.SUN),
+        "dia" to (w("de") to LyricTheme.SUN),
+        "llama" to (w("la una") to LyricTheme.FIRE),
+        "llamas" to (w("las en") to LyricTheme.FIRE),
+    )
+    private val esCommon = w("que de la el y tu es mi en un una lo se te con por si los las para como yo")
+    private val enCommon = w("the and you i to my it of in that is for on be your but with we all don't i'm")
 
+    /** Sin mayúsculas ni tildes, pero con la ñ: «soñar» no es «sonar». */
     fun norm(word: String): String =
-        Normalizer.normalize(word.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+        Normalizer.normalize(Normalizer.normalize(word.lowercase(), Normalizer.Form.NFC).replace('ñ', '\u0001'), Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "").replace('\u0001', 'ñ')
             .replace('’', '\'').trim { !it.isLetterOrDigit() }.removeSuffix("'s")
 
-    /** El idioma se decide con toda la canción: «sea» es mar en inglés y no lo es en español. */
-    fun isSpanish(lines: List<LrcLine>): Boolean {
+    /**
+     * El idioma se mira frase a frase, para las canciones que mezclan los dos; si no está claro, vale
+     * [fallback], el de la canción. Hace falta porque «sea» es mar en inglés y no lo es en español.
+     */
+    fun isSpanish(lines: List<LrcLine>, fallback: Boolean = false): Boolean {
         var a = 0; var b = 0
         for (l in lines) for (x in l.text.split(' ')) { val n = norm(x); if (n in esCommon) a++; if (n in enCommon) b++ }
-        return a > b
+        return if (a == b) fallback else a > b
     }
 
-    fun of(word: String, spanish: Boolean): LyricTheme? {
+    fun of(word: String, spanish: Boolean, before: String? = null): LyricTheme? {
         val n = norm(word)
+        if (spanish) esAfter[n]?.let { (prev, theme) -> return theme.takeIf { before != null && norm(before) in prev } }
         return (if (spanish) es else en).entries.firstOrNull { n in it.value }?.key
     }
 }
@@ -84,7 +98,7 @@ object StagePlan {
             val starts = LongArray(words.size)
             var cum = 0L
             for (k in words.indices) { starts[k] = l.timeMs + dur * cum / total; cum += words[k].length + 2 }
-            val themes = words.map { LyricThemes.of(it, spanish) }
+            val themes = LyricThemes.isSpanish(listOf(l), spanish).let { es -> words.mapIndexed { k, x -> LyricThemes.of(x, es, words.getOrNull(k - 1)) } }
             val at = themes.indexOfFirst { it != null }
             val longest = words.indices.maxBy { words[it].length }
             val keys = BooleanArray(words.size) { themes[it] != null || (at < 0 && it == longest && words.size > 2) }

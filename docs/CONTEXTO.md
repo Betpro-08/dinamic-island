@@ -10,7 +10,7 @@ Este documento es el traspaso de la conversación en la que se hizo la app. Expl
 
 - Repositorio: https://github.com/Betpro-08/dinamic-island (público, rama `main`).
 - Paquete (applicationId): `com.dinamicisland.app`.
-- Versión actual: **2.27** (versionCode **38**).
+- Versión actual: **2.28** (versionCode **39**).
 - El usuario habla español: toda la interfaz y los mensajes van en español.
 
 ### Lo que hace hoy
@@ -386,3 +386,9 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 - Escenas: disco, luces, diagonal, puntos, horizonte y burbujas. Lo cantado muy deprisa va siempre en burbujas, con la frase entera, porque palabra a palabra no se leería.
 - Según las palabras de la frase salen corazones, lágrimas, lluvia, luna y estrellas, fuego, sol, olas, nieve o notas. Es una lista de palabras en español e inglés; el idioma se decide con toda la canción («sea» no es el mar en español).
 - No tiene reloj propio: avanza con `IslandView.tick`, solo con la isla abierta y sonando. En pausa se queda quieta. El ajuste de tiempo de cada canción también le afecta.
+
+## 2.28 — Palabras de la letra animada
+
+- Palabras con varios sentidos (`LyricThemes.esAfter`): «quiero» solo tras «te», «mañana» tras «la», «día» tras «de», «llama» tras «la» o «una» y «llamas» tras «las» o «en». «Días», «blue» y «blues» no sacan nada.
+- `norm` conserva la ñ: «soñar» saca la luna y «sonar» no.
+- El idioma se decide frase a frase; si no está claro, vale el de toda la canción.
