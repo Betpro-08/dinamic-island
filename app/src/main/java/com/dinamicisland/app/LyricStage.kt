@@ -518,6 +518,94 @@ class LyricStage(ctx: Context) : View(ctx) {
                 val y = 1.1f - (r(k, 21) + t * (0.10f + 0.10f * r(k, 22))) % 1.2f
                 unit(c, note, (r(k, 23) + 0.03f * sin(t * 2 + k)) * W, y * H, (7 + 7 * r(k, 24)) * d, 16 * sin(t * 1.8f + k), ink, a * (0.45f + 0.45f * r(k, 25)))
             }
+            LyricTheme.BROKEN -> for (k in 0 until 8) {
+                val u = (r(k, 21) + t * (0.10f + 0.06f * r(k, 22))) % 1f
+                val split = ease(((u - 0.35f) / 0.4f).coerceIn(0f, 1f))        // entero, se parte y cae
+                val x = ((k + 0.2f + 0.6f * r(k, 23)) / 8) * W; val y = (0.08f + 0.62f * r(k, 24)) * H + split * split * 26 * d
+                val z = (9 + 9 * r(k, 25)) * d; val al = a * (u / 0.12f).coerceIn(0f, 1f) * ((1 - u) / 0.22f).coerceIn(0f, 1f) * 0.85f
+                unit(c, heartL, x - split * z * 0.55f, y, z, -20 * split, ink, al)
+                unit(c, heartR, x + split * z * 0.55f, y, z, 20 * split, ink, al)
+            }
+            LyricTheme.FLOWERS -> {
+                val pink = if (s.scene == Scene.DOTS) 0xFFD6457A.toInt() else 0xFFFF9DBF.toInt()
+                for (k in 0 until 20) {
+                    val y = (r(k, 21) + t * (0.09f + 0.09f * r(k, 22))) % 1.2f - 0.1f
+                    c.save(); c.translate((r(k, 23) + 0.05f * sin(t * 1.1f + k)) * W, y * H); c.rotate(40 * sin(t * 1.3f + k) + 360 * r(k, 26))
+                    c.scale(0.45f + 0.55f * abs(cos(t * 1.7f + k)), 1f)                // da la vuelta al caer
+                    unit(c, petal, 0f, 0f, (5 + 5 * r(k, 24)) * d, 0f, pink, a * (0.5f + 0.45f * r(k, 25)))
+                    c.restore()
+                }
+                for (k in 0 until 3) {
+                    val z = (15 + 5 * k) * d * back(a); val x = W * floatArrayOf(0.09f, 0.21f, 0.74f)[k]; val y = H * floatArrayOf(0.84f, 0.95f, 0.93f)[k]
+                    for (q in 0 until 5) { c.save(); c.translate(x, y); c.rotate(q * 72f + 7 * sin(t + k)); unit(c, petal, 0f, -z * 0.55f, z * 0.6f, 0f, pink, a * 0.95f); c.restore() }
+                    fill.color = alpha(0xFFFFD36B.toInt(), a); c.drawCircle(x, y, z * 0.3f, fill)
+                }
+            }
+            LyricTheme.WIND -> {
+                stroke.strokeWidth = 1.8f * d
+                for (k in 0 until 6) {
+                    val u = (r(k, 21) + t * (0.22f + 0.16f * r(k, 22))) % 1f; val y = (k + 0.5f) / 6 * H
+                    val x = (u * 1.6f - 0.5f) * W
+                    path.reset(); path.moveTo(x, y); path.cubicTo(x + W * 0.14f, y - 9 * d, x + W * 0.22f, y + 9 * d, x + W * 0.38f, y - 3 * d)
+                    stroke.color = alpha(ink, a * 0.42f * sin(PI.toFloat() * u)); c.drawPath(path, stroke)
+                }
+                for (k in 0 until 15) {
+                    val u = (r(k, 26) + t * (0.20f + 0.20f * r(k, 27))) % 1.2f - 0.1f
+                    unit(c, leaf, u * W, (r(k, 23) + 0.07f * sin(t * 1.8f + k) + 0.10f * u) * H, (6 + 6 * r(k, 24)) * d, t * (70 + 90 * r(k, 25)) + 360 * r(k, 28), if (k % 3 == 0) 0xFFE8963C.toInt() else ink, a * 0.85f)
+                }
+            }
+            LyricTheme.CITY -> {
+                val wall = if (s.scene == Scene.DOTS) strong else mix(deep, Color.BLACK, 0.3f)
+                val n = 11; val bw = W / n
+                for (k in 0 until n) {
+                    val h = H * (0.20f + 0.26f * r(k, 21)) * (if (k in 3..7) 0.62f else 1f)          // más bajos detrás del texto
+                    val rise = ease((a * 1.6f - 0.06f * k).coerceIn(0f, 1f)); val y = H - h * rise
+                    fill.color = alpha(wall, a); c.drawRect(k * bw + 1 * d, y, (k + 1) * bw - 1 * d, H, fill)
+                    fill.color = alpha(ink, a * 0.5f); c.drawRect(k * bw + 1 * d, y, (k + 1) * bw - 1 * d, y + 1 * d, fill)
+                    val cell = 8 * d; val m0 = (bw - 3 * cell) / 2
+                    var row = 0
+                    while (row * cell < h - 9 * d) {
+                        for (q in 0 until 3) {
+                            val id = k * 97 + row * 7 + q
+                            // cada ventana se enciende y se apaga a su ritmo
+                            val on = ((sin(t * (0.25f + 0.5f * r(id, 22)) + 6 * r(id, 23)) + 0.35f) * 4).coerceIn(0.10f, 1f)
+                            fill.color = alpha(0xFFFFD27A.toInt(), a * on * 0.95f)
+                            val x0 = k * bw + m0 + q * cell + 2 * d; val y0 = y + 6 * d + row * cell
+                            c.drawRect(x0, y0, x0 + 4 * d, y0 + 4.5f * d, fill)
+                        }
+                        row++
+                    }
+                }
+            }
+            LyricTheme.CLOCK -> {
+                val x = W / 2; val y = H / 2; val rad = H * 0.44f * (0.85f + 0.15f * ease(a))
+                stroke.strokeWidth = 2.5f * d; stroke.color = alpha(ink, a * 0.5f); c.drawCircle(x, y, rad, stroke)
+                for (k in 0 until 12) {
+                    c.save(); c.rotate(k * 30f, x, y)
+                    stroke.strokeWidth = (if (k % 3 == 0) 3f else 1.6f) * d
+                    c.drawLine(x, y - rad * 0.90f, x, y - rad * (if (k % 3 == 0) 0.76f else 0.83f), stroke); c.restore()
+                }
+                for (k in 0 until 2) {
+                    c.save(); c.rotate(if (k == 0) t * 90f else t * 7.5f + 300f, x, y)
+                    stroke.strokeWidth = (if (k == 0) 2.6f else 4f) * d; stroke.color = alpha(ink, a * 0.6f)
+                    c.drawLine(x, y + rad * 0.1f, x, y - rad * (if (k == 0) 0.72f else 0.48f), stroke); c.restore()
+                }
+                fill.color = alpha(ink, a * 0.8f); c.drawCircle(x, y, 4 * d, fill)
+            }
+            LyricTheme.PARTY -> {
+                for (k in 0 until 3) {
+                    c.save(); c.translate(W * (0.15f + 0.35f * k), -4 * d); c.rotate(26 * sin(t * (0.9f + 0.2f * k) + k * 2))
+                    path.reset(); path.moveTo(-2 * d, 0f); path.lineTo(2 * d, 0f); path.lineTo(H * 0.30f, H * 1.4f); path.lineTo(-H * 0.30f, H * 1.4f); path.close()
+                    fill.color = alpha(party[k], a * 0.20f); c.drawPath(path, fill); c.restore()
+                }
+                for (k in 0 until 42) {
+                    val y = (r(k, 21) + t * (0.16f + 0.18f * r(k, 22))) % 1.15f - 0.08f
+                    c.save(); c.translate((r(k, 23) + 0.03f * sin(t * 1.6f + k)) * W, y * H); c.rotate(t * (60 + 120 * r(k, 24)) + 360 * r(k, 25)); c.scale(1f, cos(t * (2 + 2 * r(k, 26)) + k))
+                    fill.color = alpha(party[k % party.size], a * 0.9f)
+                    if (k % 4 == 0) c.drawCircle(0f, 0f, 2.6f * d, fill) else c.drawRect(-3.2f * d, -2 * d, 3.2f * d, 2 * d, fill)
+                    c.restore()
+                }
+            }
         }
     }
 
@@ -533,6 +621,14 @@ class LyricStage(ctx: Context) : View(ctx) {
 
         // dibujos de tamaño 1, centrados en el origen (la llama, apoyada en él)
         val heart = Path().apply { moveTo(0f, 0.9f); cubicTo(-1.5f, -0.1f, -0.9f, -1f, 0f, -0.35f); cubicTo(0.9f, -1f, 1.5f, -0.1f, 0f, 0.9f); close() }
+        private fun half(right: Boolean) = Path(heart).apply {
+            val s = if (right) 2f else -2f
+            op(Path().apply { moveTo(s, -2f); lineTo(0.05f, -2f); lineTo(0.05f, -0.5f); lineTo(-0.22f, -0.12f); lineTo(0.2f, 0.18f); lineTo(-0.08f, 0.5f); lineTo(0f, 2f); lineTo(s, 2f); close() }, Path.Op.INTERSECT)
+        }
+        val heartL = half(false); val heartR = half(true)
+        val petal = Path().apply { moveTo(0f, 1f); cubicTo(-0.95f, 0.35f, -0.75f, -0.9f, -0.12f, -0.95f); quadTo(0f, -0.75f, 0.12f, -0.95f); cubicTo(0.75f, -0.9f, 0.95f, 0.35f, 0f, 1f); close() }
+        val leaf = Path().apply { moveTo(0f, -1f); cubicTo(0.75f, -0.5f, 0.65f, 0.4f, 0.05f, 0.75f); lineTo(0.05f, 1.15f); lineTo(-0.05f, 1.15f); lineTo(-0.05f, 0.75f); cubicTo(-0.65f, 0.4f, -0.75f, -0.5f, 0f, -1f); close() }
+        val party = intArrayOf(0xFFFF5C8A.toInt(), 0xFFFFC93C.toInt(), 0xFF4FD8C4.toInt(), 0xFF7AA7FF.toInt(), 0xFFB57BFF.toInt())
         val drop = Path().apply { moveTo(0f, -1f); cubicTo(0.35f, -0.3f, 0.7f, 0f, 0.7f, 0.4f); cubicTo(0.7f, 1.2f, -0.7f, 1.2f, -0.7f, 0.4f); cubicTo(-0.7f, 0f, -0.35f, -0.3f, 0f, -1f); close() }
         val star = Path().apply { moveTo(0f, -1f); quadTo(0.12f, -0.12f, 1f, 0f); quadTo(0.12f, 0.12f, 0f, 1f); quadTo(-0.12f, 0.12f, -1f, 0f); quadTo(-0.12f, -0.12f, 0f, -1f); close() }
         val moon = Path().apply { addCircle(0f, 0f, 1f, Path.Direction.CW); op(Path().apply { addCircle(0.5f, -0.25f, 0.85f, Path.Direction.CW) }, Path.Op.DIFFERENCE) }

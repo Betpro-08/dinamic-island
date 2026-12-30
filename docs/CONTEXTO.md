@@ -10,7 +10,7 @@ Este documento es el traspaso de la conversación en la que se hizo la app. Expl
 
 - Repositorio: https://github.com/Betpro-08/dinamic-island (público, rama `main`).
 - Paquete (applicationId): `com.dinamicisland.app`.
-- Versión actual: **2.28** (versionCode **39**).
+- Versión actual: **2.29** (versionCode **40**).
 - El usuario habla español: toda la interfaz y los mensajes van en español.
 
 ### Lo que hace hoy
@@ -392,3 +392,9 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 - Palabras con varios sentidos (`LyricThemes.esAfter`): «quiero» solo tras «te», «mañana» tras «la», «día» tras «de», «llama» tras «la» o «una» y «llamas» tras «las» o «en». «Días», «blue» y «blues» no sacan nada.
 - `norm` conserva la ñ: «soñar» saca la luna y «sonar» no.
 - El idioma se decide frase a frase; si no está claro, vale el de toda la canción.
+
+## 2.29 — Seis efectos más y un solo idioma
+
+- Efectos nuevos en la letra animada: corazón roto, flores, viento, ciudad, reloj y fiesta (`LyricTheme` BROKEN, FLOWERS, WIND, CITY, CLOCK, PARTY).
+- Ya no se mira el idioma (lo pidió el usuario): una sola lista `LyricThemes.words` con español e inglés para todas las canciones. Sustituye a lo dicho en 2.27 y 2.28.
+- «Sea» y «seas» solo son el mar tras «the», «deep», «open», «by», «my», «seven» o «high», porque en español («lo que sea») significan otra cosa. La lista de palabras condicionadas es `LyricThemes.after`.

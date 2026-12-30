@@ -90,6 +90,19 @@ class LyricStageTest {
         assertEquals(5, seen.size)
     }
 
+    /** 2.29: los seis efectos nuevos, cada uno sobre una escena. */
+    @Test fun newEffects() {
+        val l = LrcParser.parse("[00:02.00]Todo se ha roto\n[00:06.00]Te traigo flores\n[00:10.00]Me lleva el viento\n[00:14.00]Toda la ciudad\n[00:18.00]Se va el tiempo\n[00:22.00]Hoy hay fiesta")
+        val v = island(1000); v.render(IslandState("Otra de prueba", "Artista", art, true, 1000, 26_000, l)); idle(1200)
+        val sc = listOf(Scene.GLOW, Scene.SPLIT, Scene.BOKEH, Scene.HORIZON, Scene.GLOW, Scene.SPLIT)
+        val st = field<LyricStage>(v, "stage"); val segs = LyricStage::class.java.getDeclaredField("segs").apply { isAccessible = true }
+        fun plan(f: (Int) -> Scene) { var n = 0; segs.set(st, StagePlan.build(l, 26_000, 1).map { if (it.line == null) it else Segment(it.start, it.end, f(n++), it.line) }) }
+        plan { sc[it] }
+        for (k in 0..5) { play(v, 2000L + k * 4000, 5000L + k * 4000); assertNotNull(st.current()!!.line!!.theme); shot("efecto_$k") }
+        plan { Scene.DOTS }
+        for (k in listOf(1, 3)) { play(v, 2000L + k * 4000, 5000L + k * 4000); shot("efecto_claro_$k") }
+    }
+
     @Test fun buttonSwitchesToListAndIsRemembered() {
         val v = island(9000)
         val stage = field<LyricStage>(v, "stage"); val box = field<View>(v, "lyricsBox")
@@ -118,17 +131,20 @@ class LyricStageTest {
     }
 
     @Test fun wordsHaveMeaning() {
-        assertEquals(LyricTheme.LOVE, LyricThemes.of("¡Corazón,", true)); assertEquals(LyricTheme.LOVE, LyricThemes.of("heart's", false))
-        assertEquals(LyricTheme.RAIN, LyricThemes.of("Lluvia", true)); assertEquals(LyricTheme.SEA, LyricThemes.of("sea", false))
-        assertNull("«sea» en español no es el mar", LyricThemes.of("sea", true)); assertNull(LyricThemes.of("mesa", true))
+        assertEquals(LyricTheme.LOVE, LyricThemes.of("¡Corazón,")); assertEquals(LyricTheme.LOVE, LyricThemes.of("heart's"))
+        assertEquals(LyricTheme.RAIN, LyricThemes.of("Lluvia")); assertNull(LyricThemes.of("mesa"))
         fun es(t: String) = StagePlan.build(LrcParser.parse("[00:01.00]de la que no me\n[00:05.00]$t"), 9000, 1).last { it.line != null }.line!!.theme
         assertEquals(LyricTheme.LOVE, es("Yo te quiero a ti")); assertNull(es("Quiero irme de aquí"))
         assertEquals(LyricTheme.SUN, es("Por la mañana temprano")); assertNull(es("Mañana me voy"))
         assertEquals(LyricTheme.SUN, es("Es de día")); assertNull(es("Un día más")); assertNull(es("Hace días que no"))
         assertEquals(LyricTheme.NIGHT, es("Volver a soñar")); assertEquals("ñ en dos piezas", LyricTheme.NIGHT, es("Volver a son\u0303ar")); assertNull(es("Va a sonar el móvil"))
         assertEquals(LyricTheme.FIRE, es("Todo en llamas")); assertNull(es("Por qué no me llamas"))
-        assertNull(LyricThemes.of("blue", false)); assertNull(LyricThemes.of("blues", false))
+        assertNull(LyricThemes.of("blue")); assertNull(LyricThemes.of("blues"))
         assertEquals("frase en inglés en una canción en español", LyricTheme.RAIN, es("and you in the rain"))
-        assertTrue(LyricThemes.isSpanish(lrc)); assertFalse(LyricThemes.isSpanish(LrcParser.parse("[00:01.00]and you are the one for me")))
+        // los dos idiomas a la vez, en la misma frase
+        assertEquals(LyricTheme.LOVE, es("Dame tu love otra vez")); assertEquals(LyricTheme.LOVE, es("give me your corazón"))
+        assertEquals(LyricTheme.SEA, es("Down by the sea")); assertNull("no es el mar", es("Lo que sea, o sea, no seas así"))
+        for ((t, th) in listOf("Se me ha roto el alma" to LyricTheme.BROKEN, "Un ramo de flores" to LyricTheme.FLOWERS, "Me lleva el viento" to LyricTheme.WIND,
+            "Las calles vacías" to LyricTheme.CITY, "Se acaba el tiempo" to LyricTheme.CLOCK, "We came to party" to LyricTheme.PARTY)) assertEquals(t, th, es(t))
     }
 }
