@@ -534,6 +534,8 @@ class MainActivity : Activity() {
 
         col.addView(row(0, "Letras sincronizadas", "Las busca en lrclib.net y las guarda en el móvil. Tienes ${LyricsStore.count(this)} guardadas",
             switch(Prefs.lyrics(this)) { Prefs.setLyrics(this, it) }))
+        col.addView(row(0, "Letra animada", "Al abrir la isla, cada frase entra sobre un fondo con los colores de la portada",
+            switch(Prefs.lyricStage(this)) { Prefs.setLyricStage(this, it) }))
 
         // ---- analizar
         col.addView(section("Letras de una playlist"))

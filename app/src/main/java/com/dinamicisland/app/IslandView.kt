@@ -53,6 +53,9 @@ data class IslandNotif(
     val study: StudyCard? = null,
 )
 
+/** Alto de la letra animada. */
+private const val STAGE_DP = 190
+
 interface IslandActions {
     fun prev()
     fun next()
@@ -108,6 +111,11 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
     private val bLyrics = ImageView(ctx)
     private val bLyricsBg = GradientDrawable().apply { shape = GradientDrawable.OVAL }
     private var lyricsOn = Prefs.lyricsVisible(ctx)
+    private val stage = LyricStage(ctx)
+    private val bStage = ImageView(ctx)
+    private var stageOn = Prefs.lyricStage(ctx)
+    private var stageFrac = if (stageOn) 1f else 0f      // 0 = lista de frases, 1 = letra animada
+    private var stageAnim: ValueAnimator? = null
 
     // --- ajuste de la letra: botón de reloj y píldora − / + debajo de la isla ---
     private val bSync = ImageView(ctx)
@@ -308,6 +316,14 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         lyricsBox.setOnClickListener { setExpanded(false) }
         lyricsBox.setPadding(0, ctx.dpi(12), 0, ctx.dpi(8))
         lyricsClip.addView(lyricsBox, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
+        stage.setOnClickListener { setExpanded(false) }
+        lyricsClip.addView(stage, FrameLayout.LayoutParams(MATCH_PARENT, ctx.dpi(STAGE_DP), Gravity.TOP).apply { topMargin = ctx.dpi(12) })
+        bStage.background = android.graphics.drawable.InsetDrawable(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x99000000.toInt()) }, ctx.dpi(7))
+        bStage.setPadding(ctx.dpi(14), ctx.dpi(14), ctx.dpi(14), ctx.dpi(14))
+        bStage.stateListAnimator = pressAnimator()
+        bStage.setOnClickListener { toggleStage() }
+        lyricsClip.addView(bStage, FrameLayout.LayoutParams(ctx.dpi(46), ctx.dpi(46), Gravity.BOTTOM or Gravity.END))
+        paintStageButton()
         expanded.addView(lyricsClip, LinearLayout.LayoutParams(MATCH_PARENT, 0))
         for (v in listOf(cText, lPrev, lCur, lNext, lNext2)) v.center = true
 
@@ -476,6 +492,7 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         bg.colors = intArrayOf(c.bg, c.bg2)
         cWave.setColors(c.accent2, c.accent); eWave.setColors(c.accent2, c.accent)
         bar.setColors(c.accent, c.accent2)
+        stage.setColors(c)
         bPlay.setColorFilter(c.bg2, PorterDuff.Mode.SRC_IN)
         if (lyricsOn) bLyrics.setColorFilter(c.bg2, PorterDuff.Mode.SRC_IN)
         if (syncOpen) bSync.setColorFilter(c.bg2, PorterDuff.Mode.SRC_IN)
@@ -1074,6 +1091,10 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
         val lyricsChanged = prevState?.lyrics !== s.lyrics || prevState?.title != s.title
         if (lyricsChanged) lastIndex = Int.MIN_VALUE
         if (prevState?.title != s.title || prevState.artist != s.artist) { lyricsOffset = LyricsStore.offset(context, s.title, s.artist); paintSync() }
+        stage.setSong(s.lyrics, s.durMs, prevState != null && (prevState.title != s.title || prevState.artist != s.artist))
+        stage.setArt(s.art)
+        // la opción también está en la app
+        Prefs.lyricStage(context).let { if (it != stageOn) { stageOn = it; paintStageButton(); animateStage(animate = false) } }
         updateSyncButton()
         bLyrics.visibility = if (s.lyrics == null) GONE else VISIBLE
         updateLyricsButton()
@@ -1113,6 +1134,7 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
                 updateCompactWidth(animate = true)
             }
         } else {
+            if (stageFrac > 0f && expanded.visibility == VISIBLE) stage.step(lyrPos)
             val i = LrcParser.indexAt(lyr, lyrPos)
             fun line(k: Int) = if (k in lyr.indices) lyr[k].text.ifBlank { "♪" } else ""
             val p = if (i >= 0) LrcParser.progressAt(lyr, i, lyrPos) else 0f
@@ -1250,6 +1272,33 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
 
     private var lyricsTarget = -1f
 
+    /** Cambia entre la letra animada y la lista; se recuerda. */
+    private fun toggleStage() {
+        stageOn = !stageOn
+        Prefs.setLyricStage(context, stageOn)
+        actions.onExpandedChanged(true)
+        paintStageButton()
+        last?.let { tick(lastPos) }
+        animateStage(animate = true)
+    }
+
+    private fun paintStageButton() {
+        bStage.setImageResource(if (stageOn) R.drawable.ic_lyrics_list else R.drawable.ic_lyrics_stage)
+        bStage.contentDescription = if (stageOn) "Ver la letra en lista" else "Ver la letra animada"
+    }
+
+    private fun animateStage(animate: Boolean) {
+        val target = if (stageOn) 1f else 0f
+        stageAnim?.cancel()
+        if (!animate || !isAttachedToWindow) { stageFrac = target; applyLyricsFrac(lyricsFrac); return }
+        stageAnim = ValueAnimator.ofFloat(stageFrac, target).apply {
+            duration = 420
+            interpolator = android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f)
+            addUpdateListener { stageFrac = it.animatedValue as Float; applyLyricsFrac(lyricsFrac) }
+            start()
+        }
+    }
+
     private fun applyLyricsFrac(f: Float) {
         lyricsFrac = f
         val inner = expandedW - expanded.paddingLeft - expanded.paddingRight
@@ -1258,10 +1307,17 @@ class IslandView(ctx: Context, private val actions: IslandActions) : FrameLayout
             MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED),
         )
         val lp = lyricsClip.layoutParams
-        lp.height = (lyricsBox.measuredHeight * f).toInt()
+        val listH = lyricsBox.measuredHeight.toFloat()
+        lp.height = ((listH + (context.dp(STAGE_DP + 18f) - listH) * stageFrac) * f).toInt()
         lyricsClip.layoutParams = lp
-        lyricsBox.alpha = ((f - 0.25f) / 0.75f).coerceIn(0f, 1f)
+        val shownA = ((f - 0.25f) / 0.75f).coerceIn(0f, 1f)
+        lyricsBox.alpha = shownA * (1f - stageFrac * 2f).coerceIn(0f, 1f)
         lyricsBox.translationY = -(1f - f) * context.dp(10f)
+        lyricsBox.visibility = if (stageFrac < 1f) VISIBLE else INVISIBLE
+        stage.alpha = shownA * (stageFrac * 2f - 1f).coerceIn(0f, 1f)
+        stage.translationY = lyricsBox.translationY
+        stage.visibility = if (stageFrac > 0f) VISIBLE else INVISIBLE
+        bStage.alpha = shownA
         if (isExpanded && !morphing) sizePill(expandedW, measureExpanded(), context.dp(34f))
     }
 

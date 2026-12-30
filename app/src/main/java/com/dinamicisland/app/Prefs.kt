@@ -34,6 +34,10 @@ object Prefs {
     fun lyricsVisible(c: Context) = sp(c).getBoolean("lyrics_visible", true)
     fun setLyricsVisible(c: Context, v: Boolean) = sp(c).edit().putBoolean("lyrics_visible", v).apply()
 
+    /** Letra animada (escenas) en vez de la lista de frases, con la isla abierta. Si el móvil tiene quitadas las animaciones, empieza apagada. */
+    fun lyricStage(c: Context) = sp(c).getBoolean("lyrics_stage", android.animation.ValueAnimator.areAnimatorsEnabled())
+    fun setLyricStage(c: Context, v: Boolean) = sp(c).edit().putBoolean("lyrics_stage", v).apply()
+
     fun lyrics(c: Context) = sp(c).getBoolean("lyrics", true)
     fun setLyrics(c: Context, v: Boolean) = sp(c).edit().putBoolean("lyrics", v).apply()
 

@@ -19,8 +19,8 @@ android {
         applicationId = "com.dinamicisland.app"
         minSdk = 30
         targetSdk = 35
-        versionCode = 37
-        versionName = "2.26"
+        versionCode = 38
+        versionName = "2.27"
     }
 
     signingConfigs {

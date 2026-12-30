@@ -10,7 +10,7 @@ Este documento es el traspaso de la conversación en la que se hizo la app. Expl
 
 - Repositorio: https://github.com/Betpro-08/dinamic-island (público, rama `main`).
 - Paquete (applicationId): `com.dinamicisland.app`.
-- Versión actual: **2.26** (versionCode **37**).
+- Versión actual: **2.27** (versionCode **38**).
 - El usuario habla español: toda la interfaz y los mensajes van en español.
 
 ### Lo que hace hoy
@@ -183,6 +183,7 @@ apksigner verify --print-certs app-release.apk
 
 - Cada versión sube `versionCode` en 1 y `versionName` en 0,1 (2.7 → 2.8 …) en `app/build.gradle.kts`.
 - El APK se entrega con el nombre de su versión: **`dinamic-island-v2.8.apk`**.
+- Si una tarea va a pasar de 2 minutos, hay que decirle siempre cuánto se va a tardar y la hora de final (hora de España), y avisarle si la previsión cambia a mitad.
 - El usuario agradece capturas de cómo queda cuando hay cambios visuales. Los tests de Robolectric generan PNG.
 - Todas las animaciones deben ser fluidas.
 - Respóndele en español.
@@ -377,3 +378,11 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 - Cualquier toque fuera de la isla quitaba la tarjeta del tiempo, incluso mientras era una bolita. Al desbloquear se toca la pantalla enseguida, así que se cerraba y entraba la siguiente. Ahora las diarias no se quitan tocando fuera (solo deslizando, o a los 9 s la del tiempo) y ninguna notificación se quita mientras se está abriendo.
 - Una diaria se da por mostrada al terminar de abrirse (`onShown` en el `done` de la animación), no al salir la bolita. Si se cierra antes, se apunta en el Registro y se reintenta a los 30 s (`retryDaily`); si se apaga la pantalla, sale en el siguiente desbloqueo.
 - Prueba: `MorningTouchTest`.
+
+## 2.27 — Letra animada
+
+- Con la isla abierta, la letra entra palabra a palabra sobre un fondo vivo con los colores de la portada (`LyricStage.kt`). Un botón en la esquina vuelve a la lista de frases y se recuerda (`lyrics_stage`); también está en Música → «Letra animada».
+- `LyricThemes.kt` prepara la canción (`StagePlan`): reparte el tiempo de cada frase entre sus palabras (LRCLIB solo da el de la frase, así que es aproximado), cambia de escena cada dos frases y vuelve al disco girando si no hay letra. El reparto cambia cada vez que suena una canción.
+- Escenas: disco, luces, diagonal, puntos, horizonte y burbujas. Lo cantado muy deprisa va siempre en burbujas, con la frase entera, porque palabra a palabra no se leería.
+- Según las palabras de la frase salen corazones, lágrimas, lluvia, luna y estrellas, fuego, sol, olas, nieve o notas. Es una lista de palabras en español e inglés; el idioma se decide con toda la canción («sea» no es el mar en español).
+- No tiene reloj propio: avanza con `IslandView.tick`, solo con la isla abierta y sonando. En pausa se queda quieta. El ajuste de tiempo de cada canción también le afecta.
