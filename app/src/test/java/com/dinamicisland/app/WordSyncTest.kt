@@ -65,7 +65,7 @@ class WordSyncTest {
 
     @Test fun stageUsesRealTimesAndGroupsFastWords() {
         val l = LrcParser.parse("[00:01.000]<00:01.000>de <00:01.080>la <00:01.300>noche <00:03.900>larga")
-        val s = (1L..20L).map { StagePlan.build(l, 9000, it).first { it.line != null } }.first { it.scene != Scene.BOKEH }.line!!
+        val s = (1L..20L).map { StagePlan.build(l, 9000, it).first { it.line != null } }.first { !it.scene.whole }.line!!
         assertEquals(listOf("de la", "noche", "larga"), s.words); assertArrayEquals(longArrayOf(1000, 1300, 3900), s.starts)
     }
 
