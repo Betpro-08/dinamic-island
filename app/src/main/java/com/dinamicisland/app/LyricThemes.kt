@@ -3,7 +3,7 @@ package com.dinamicisland.app
 import java.text.Normalizer
 
 /** De qué habla una frase, según sus palabras. Es una lista en español e inglés: sin internet y sin IA. */
-enum class LyricTheme { LOVE, TEARS, RAIN, NIGHT, FIRE, SUN, SEA, SNOW, MUSIC, BROKEN, FLOWERS, WIND, CITY, CLOCK, PARTY }
+enum class LyricTheme { LOVE, TEARS, RAIN, NIGHT, FIRE, SUN, SEA, SNOW, MUSIC, BROKEN, FLOWERS, WIND, CITY, CLOCK, PARTY, GUN, CAR, HORSE, WATCH, SMOKE, FLAG }
 
 object LyricThemes {
     private fun w(s: String) = s.split(" ").toHashSet()
@@ -39,6 +39,15 @@ object LyricThemes {
             "time clock hour hours minute minutes seconds forever always"),
         LyricTheme.PARTY to w("fiesta fiestas celebrar celebra celebramos celebrando confeti " +
             "party parties partying celebrate celebration confetti"),
+        LyricTheme.GUN to w("pistola pistolas revolver glock gatillo bala balas balazo balazos disparo disparos disparar dispara tiroteo " +
+            "gun guns pistol bullet bullets trigger gunshot gunshots shoot shooting"),
+        LyricTheme.CAR to w("coche coches carro carros auto autos volante acelero acelerador gasolina car cars driving highway " +
+            "ferrari lambo lamborghini porsche mercedes benz bmw audi bugatti maserati mustang"),
+        LyricTheme.HORSE to w("caballo caballos yegua yeguas potro potros jinete galope galopando cabalgar cabalgando " +
+            "horse horses pony cowboy cowboys cowgirl gallop"),
+        LyricTheme.WATCH to w("rolex rolly rollie daytona patek audemars cartier hublot"),
+        LyricTheme.SMOKE to w("cigarro cigarros cigarrillo cigarrillos tabaco nicotina cenicero fumar fumo fumas fuma fumando humo porro porros " +
+            "vape cigarette cigarettes cigar cigars tobacco smoke smoking blunt"),
     )
     /** Palabras con varios sentidos: solo cuentan si justo antes va una de estas. */
     private val after = mapOf(
@@ -49,6 +58,15 @@ object LyricThemes {
         "llamas" to (w("las en") to LyricTheme.FIRE),
         // «o sea», «lo que sea», «no seas»: en español no es el mar
         "sea" to (w("the deep open by my") to LyricTheme.SEA),
+        "tiro" to (w("un de") to LyricTheme.GUN),
+        "tiros" to (w("a los") to LyricTheme.GUN),
+        "arma" to (w("un el mi") to LyricTheme.GUN),
+        "armas" to (w("las de") to LyricTheme.GUN),
+        "drive" to (w("to i we") to LyricTheme.CAR),
+        "range" to (w("un el la the") to LyricTheme.CAR),
+        "mille" to (w("richard") to LyricTheme.WATCH),
+        "ap" to (w("un el mi my the") to LyricTheme.WATCH),
+        "puro" to (w("un") to LyricTheme.SMOKE),
         "seas" to (w("the seven high") to LyricTheme.SEA),
     )
     /** Sin mayúsculas ni tildes, pero con la ñ: «soñar» no es «sonar». */
@@ -58,7 +76,8 @@ object LyricThemes {
             .replace('’', '\'').trim { !it.isLetterOrDigit() }.removeSuffix("'s")
 
     /** Se busca igual en todas las canciones: muchas mezclan español e inglés. */
-    fun of(word: String, before: String? = null): LyricTheme? {
+    fun of(word: String, before: String? = null, next: String? = null): LyricTheme? {
+        if (LyricFlags.of(word, before, next) != null) return LyricTheme.FLAG      // antes que nada: «Costa Rica» no es la costa
         val n = norm(word)
         after[n]?.let { (prev, theme) -> return theme.takeIf { before != null && norm(before) in prev } }
         return words.entries.firstOrNull { n in it.value }?.key
@@ -78,7 +97,7 @@ enum class Scene(val label: String, val whole: Boolean = false) {
 }
 
 /** Una frase con el momento de cada palabra, o de cada grupo si van muy seguidas. */
-class StageLine(val words: List<String>, val starts: LongArray, val end: Long, val theme: LyricTheme?, val themeAt: Long, val keys: BooleanArray) {
+class StageLine(val words: List<String>, val starts: LongArray, val end: Long, val theme: LyricTheme?, val themeAt: Long, val keys: BooleanArray, val flags: Array<String?> = arrayOfNulls(words.size)) {
     fun wordAt(t: Long): Int { var k = 0; while (k + 1 < starts.size && starts[k + 1] <= t) k++; return k }
 }
 
@@ -108,7 +127,7 @@ object StagePlan {
             if (words.isEmpty()) { vinyl(l.timeMs, end); continue }
             val starts = LongArray(words.size) { l.starts[valid[it]] }
             val dur = minOf(end, starts.last() + maxOf(300L, words.last().length * 110L)) - l.timeMs
-            val themes = words.mapIndexed { k, x -> LyricThemes.of(x, words.getOrNull(k - 1)) }
+            val themes = words.mapIndexed { k, x -> LyricThemes.of(x, words.getOrNull(k - 1), words.getOrNull(k + 1)) }
             val at = themes.indexOfFirst { it != null }
             val longest = words.indices.maxBy { words[it].length }
             val keys = BooleanArray(words.size) { themes[it] != null || (at < 0 && it == longest && words.size > 2) }
@@ -121,10 +140,17 @@ object StagePlan {
                 left = if (end - l.timeMs >= 3500) 1 else 2
             }
             left--
-            val sc = if (only == null && dur / words.size < FAST && !scene.whole) whole[out.size % whole.size] else scene
+            val hidden = scene == Scene.TAPES && (themes.getOrNull(at)?.let { it >= LyricTheme.GUN } ?: false)      // las cintas taparían el dibujo
+            val sc = when {
+                only != null -> scene
+                dur / words.size < FAST && !scene.whole -> whole[out.size % whole.size]
+                hidden -> if (out.lastOrNull()?.scene == Scene.SPLIT) Scene.TUNNEL else Scene.SPLIT
+                else -> scene
+            }
             // si no se ve la frase entera, lo muy seguido va junto para que dé tiempo a leerlo
             val g = if (sc.whole) words.indices.map { listOf(it) } else groups(words, starts, if (l.real) 200L else 450L)
-            out.add(Segment(l.timeMs, stop, sc, StageLine(g.map { q -> q.joinToString(" ") { words[it] } }, LongArray(g.size) { starts[g[it][0]] }, stop, themes.getOrNull(at), if (at < 0) 0 else starts[at], BooleanArray(g.size) { q -> g[q].any { keys[it] } })))
+            out.add(Segment(l.timeMs, stop, sc, StageLine(g.map { q -> q.joinToString(" ") { words[it] } }, LongArray(g.size) { starts[g[it][0]] }, stop, themes.getOrNull(at), if (at < 0) 0 else starts[at], BooleanArray(g.size) { q -> g[q].any { keys[it] } },
+                Array(g.size) { q -> g[q].firstNotNullOfOrNull { LyricFlags.of(words[it], words.getOrNull(it - 1), words.getOrNull(it + 1)) } })))
             if (long) { vinyl(stop, end); left = 0 }
         }
         return out

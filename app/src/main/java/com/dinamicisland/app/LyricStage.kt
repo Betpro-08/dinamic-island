@@ -344,7 +344,7 @@ class LyricStage(ctx: Context) : View(ctx) {
     }
 
     /** La palabra clave va del color de la portada; el fuego y el sol, en cálido. */
-    internal fun keyColor(l: StageLine) = if (l.theme == LyricTheme.FIRE || l.theme == LyricTheme.SUN) 0xFFFFC26B.toInt() else hi
+    internal fun keyColor(l: StageLine) = if (l.theme == LyricTheme.FLAG) Color.WHITE else if (l.theme == LyricTheme.FIRE || l.theme == LyricTheme.SUN) 0xFFFFC26B.toInt() else hi
 
     private fun half(w: String, size: Float): Float { tp.typeface = serif; tp.textScaleX = 1f; tp.textSize = size; return tp.measureText(w) / 2 }
 
@@ -603,6 +603,7 @@ class LyricStage(ctx: Context) : View(ctx) {
                 }
                 fill.color = alpha(ink, a * 0.8f); c.drawCircle(x, y, 4 * d, fill)
             }
+            LyricTheme.GUN, LyricTheme.CAR, LyricTheme.HORSE, LyricTheme.WATCH, LyricTheme.SMOKE, LyricTheme.FLAG -> props(c, th, s, a, ink)
             LyricTheme.PARTY -> {
                 for (k in 0 until 3) {
                     c.save(); c.translate(W * (0.15f + 0.35f * k), -4 * d); c.rotate(26 * sin(t * (0.9f + 0.2f * k) + k * 2))
@@ -620,7 +621,7 @@ class LyricStage(ctx: Context) : View(ctx) {
         }
     }
 
-    private fun unit(c: Canvas, p: Path, x: Float, y: Float, size: Float, deg: Float, color: Int, a: Float) {
+    internal fun unit(c: Canvas, p: Path, x: Float, y: Float, size: Float, deg: Float, color: Int, a: Float) {
         c.save(); c.translate(x, y); c.rotate(deg); c.scale(size, size)
         fill.color = alpha(color, a.coerceIn(0f, 1f)); c.drawPath(p, fill)
         c.restore()

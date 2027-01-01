@@ -414,3 +414,9 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 - Lo cantado muy deprisa usa una de las que enseñan la frase entera (`Scene.whole`).
 - Música → «Probar las formas» (pantalla 11): toca una para verla o «Verlas todas seguidas», con los colores de lo que suena.
 - Para añadir otra: un valor en `Scene`, su fondo en `moreBackground` y su texto en `moreText`. El probador la recoge solo.
+
+## Pendiente de aprobar (sería la 2.32) — Seis dibujos más
+
+- `LyricProps.kt`: pistola, coche, caballo, reloj de oro, cigarro y banderas. Palabras en `LyricThemes`, países en `LyricFlags`.
+- Las banderas (`drawable-nodpi/flag_*.webp`) salen de flag-icons, licencia MIT: `docs/LICENCIA-banderas.txt`.
+- La escena Cintas se cambia por otra cuando la frase lleva uno de estos dibujos, porque los taparía.
