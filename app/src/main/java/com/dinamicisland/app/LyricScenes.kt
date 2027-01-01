@@ -109,8 +109,7 @@ internal fun LyricStage.moreBackground(c: Canvas, s: Scene) {
                 stroke.strokeWidth = 0.7f * d; stroke.color = alpha(hi, 0.10f); c.drawPath(path, stroke)
             }
         }
-        Scene.SPOT -> c.drawColor(mix(deep, Color.BLACK, 0.6f))
-        else -> c.drawColor(mix(strong, deep, 0.45f))
+        else -> c.drawColor(mix(deep, Color.BLACK, 0.6f))
     }
 }
 
@@ -140,8 +139,7 @@ internal fun LyricStage.moreText(c: Canvas, s: Scene, l: StageLine, i: Int, befo
         Scene.FLAPS -> flaps(c, l)
         Scene.LIQUID -> liquid(c, l, before)
         Scene.SHARDS -> shards(c, l, before)
-        Scene.SPOT -> spot(c, l, i)
-        else -> tapes(c, l, before)
+        else -> spot(c, l, i)
     }
 }
 
@@ -362,32 +360,4 @@ private fun LyricStage.spot(c: Canvas, l: StageLine, i: Int) {
         tp.color = alpha(if (l.keys[q]) keyColor(l) else Color.WHITE, ((if (q < k) 0.48f else 0.20f) + (1 - (if (q < k) 0.48f else 0.20f)) * lit) * out)
         c.drawText(l.words[q], p.x[q], p.y[q], tp)
     }
-}
-
-/** Cintas: bandas cruzadas que corren con la palabra repetida, y la del centro en grande. */
-private fun LyricStage.tapes(c: Canvas, l: StageLine, before: String?) {
-    val k = l.wordAt(pos); val a = age(l, k); val f = ease((a / 380f).coerceIn(0f, 1f))
-    val w = l.words[k].uppercase(); val ink = mix(strong, Color.BLACK, 0.6f)
-    tp.typeface = narrow
-    fun tape(y: Float, h: Float, deg: Float, paper: Int, text: Int, speed: Float) {
-        c.save(); c.rotate(deg, W / 2, y)
-        fill.color = paper; c.drawRect(-W * 0.2f, y - h / 2, W * 1.2f, y + h / 2, fill)
-        tp.textAlign = Paint.Align.LEFT; tp.textSize = h * 0.62f; tp.color = text
-        val adv = tp.measureText(w) + h * 1.1f
-        var x = -W * 0.2f - adv + (clock * speed * d).mod(adv)
-        while (x < W * 1.2f) { c.drawText(w, x, y + h * 0.22f, tp); c.drawCircle(x + adv - h * 0.55f, y, h * 0.09f, tp); x += adv }
-        c.restore()
-    }
-    tape(H * 0.16f, H * 0.16f, 7f, alpha(hi, 0.9f), ink, 26f)
-    tape(H * 0.86f, H * 0.16f, 5f, strong, Color.WHITE, -32f)
-    tape(H * 0.28f, H * 0.11f, -9f, alpha(deep, 0.9f), alpha(hi, 0.8f), -18f)
-    c.save(); c.rotate(-4f + 0.8f * sin(clock * 0.7f), W / 2, H / 2)
-    fill.color = alpha(Color.BLACK, 0.22f); c.drawRect(-W * 0.2f, H * 0.30f, W * 1.2f, H * 0.74f, fill)
-    fill.color = pale; c.drawRect(-W * 0.2f, H * 0.28f, W * 1.2f, H * 0.72f, fill)
-    tp.textAlign = Paint.Align.CENTER
-    val old = (if (k > 0) l.words[k - 1] else before)?.uppercase()
-    if (old != null && f < 1f) { tp.textSize = fit(old, narrow, H * 0.42f, W * 0.84f); tp.color = ink; c.drawText(old, W / 2 - W * 1.05f * f, H / 2 + tp.textSize * 0.355f, tp) }
-    tp.textSize = fit(w, narrow, H * 0.42f, W * 0.84f); tp.color = if (l.keys[k]) strong else ink
-    c.drawText(w, W / 2 + W * 1.05f * (1 - f), H / 2 + tp.textSize * 0.355f, tp)
-    c.restore()
 }

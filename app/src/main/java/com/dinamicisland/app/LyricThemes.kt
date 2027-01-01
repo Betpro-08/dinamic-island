@@ -88,7 +88,7 @@ object LyricThemes {
 enum class Scene(val label: String, val whole: Boolean = false) {
     VINYL("Disco"), GLOW("Luces"), SPLIT("Diagonal"), DOTS("Puntos"), HORIZON("Horizonte"), BOKEH("Burbujas", true),
     TYPER("Máquina", true), TUNNEL("Túnel"), RING("Carrusel"), NEON("Neón"), POSTER("Cartel"), FLAPS("Aeropuerto"),
-    LIQUID("Líquido"), SHARDS("Piezas"), SPOT("Foco", true), TAPES("Cintas");
+    LIQUID("Líquido"), SHARDS("Piezas"), SPOT("Foco", true);
 
     companion object {
         /** Las que llevan letra; el disco es para cuando no la hay. */
@@ -140,13 +140,7 @@ object StagePlan {
                 left = if (end - l.timeMs >= 3500) 1 else 2
             }
             left--
-            val hidden = scene == Scene.TAPES && (themes.getOrNull(at)?.let { it >= LyricTheme.GUN } ?: false)      // las cintas taparían el dibujo
-            val sc = when {
-                only != null -> scene
-                dur / words.size < FAST && !scene.whole -> whole[out.size % whole.size]
-                hidden -> if (out.lastOrNull()?.scene == Scene.SPLIT) Scene.TUNNEL else Scene.SPLIT
-                else -> scene
-            }
+            val sc = if (only == null && dur / words.size < FAST && !scene.whole) whole[out.size % whole.size] else scene
             // si no se ve la frase entera, lo muy seguido va junto para que dé tiempo a leerlo
             val g = if (sc.whole) words.indices.map { listOf(it) } else groups(words, starts, if (l.real) 200L else 450L)
             out.add(Segment(l.timeMs, stop, sc, StageLine(g.map { q -> q.joinToString(" ") { words[it] } }, LongArray(g.size) { starts[g[it][0]] }, stop, themes.getOrNull(at), if (at < 0) 0 else starts[at], BooleanArray(g.size) { q -> g[q].any { keys[it] } },

@@ -419,4 +419,5 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 
 - `LyricProps.kt`: pistola, coche, caballo, reloj de oro, cigarro y banderas. Palabras en `LyricThemes`, países en `LyricFlags`.
 - Las banderas (`drawable-nodpi/flag_*.webp`) salen de flag-icons, licencia MIT: `docs/LICENCIA-banderas.txt`.
-- La escena Cintas se cambia por otra cuando la frase lleva uno de estos dibujos, porque los taparía.
+- Cintas se quitó del todo a petición del usuario: tapaba el fondo y los dibujos. Quedan 14 formas.
+- El coche es un 4x4 de lujo visto de frente, también a petición suya.

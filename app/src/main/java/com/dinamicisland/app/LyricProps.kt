@@ -25,7 +25,7 @@ import kotlin.math.sin
 internal fun LyricStage.props(c: Canvas, th: LyricTheme, s: Segment, a: Float, ink: Int) {
     when (th) {
         LyricTheme.GUN -> { gun(c, W * 0.14f, H * 0.80f, 1f, 0f, a, ink); gun(c, W * 0.86f, H * 0.17f, -1f, 0.5f, a, ink) }
-        LyricTheme.CAR -> car(c, a, ink)
+        LyricTheme.CAR -> car(c, (pos - (s.line?.themeAt ?: pos)).toFloat(), a, ink)
         LyricTheme.HORSE -> horses(c, a, ink)
         LyricTheme.WATCH -> watch(c, a)
         LyricTheme.SMOKE -> smoke(c, a, ink)
@@ -82,44 +82,62 @@ private fun LyricStage.gun(c: Canvas, x: Float, y: Float, dir: Float, shift: Flo
 
 // ---------------------------------------------------------------- coche
 
-private val carBody = Path().apply {
-    moveTo(-1f, 0.13f); lineTo(-1.01f, -0.06f); cubicTo(-1f, -0.17f, -0.90f, -0.21f, -0.74f, -0.22f)
-    cubicTo(-0.52f, -0.42f, -0.30f, -0.48f, -0.06f, -0.47f); cubicTo(0.16f, -0.46f, 0.32f, -0.32f, 0.46f, -0.20f)
-    cubicTo(0.74f, -0.17f, 0.95f, -0.10f, 1.0f, 0.02f); lineTo(1.01f, 0.13f); close()
-}
-private val carGlass = Path().apply {
-    moveTo(-0.56f, -0.22f); cubicTo(-0.42f, -0.36f, -0.28f, -0.41f, -0.13f, -0.41f); lineTo(-0.13f, -0.22f); close()
-    moveTo(-0.08f, -0.41f); cubicTo(0.10f, -0.41f, 0.22f, -0.32f, 0.33f, -0.22f); lineTo(-0.08f, -0.22f); close()
-}
+private val carPaint = LinearGradient(0f, -1.75f, 0f, -0.2f, intArrayOf(0xFFAEB9CB.toInt(), 0xFF66728A.toInt(), 0xFF2A303C.toInt()), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+private val lamp = RadialGradient(0f, 0f, 1f, intArrayOf(0xFFFFFFFF.toInt(), 0x99FFF0C8.toInt(), 0x2EFFE2A0, 0x00FFE2A0), floatArrayOf(0f, 0.16f, 0.45f, 1f), Shader.TileMode.CLAMP)
+private val carCabin = Path().apply { moveTo(-0.86f, -1.02f); lineTo(-0.76f, -1.64f); quadTo(-0.74f, -1.74f, -0.64f, -1.74f); lineTo(0.64f, -1.74f); quadTo(0.74f, -1.74f, 0.76f, -1.64f); lineTo(0.86f, -1.02f); close() }
+private val carWindow = Path().apply { moveTo(-0.73f, -1.10f); lineTo(-0.65f, -1.60f); lineTo(0.65f, -1.60f); lineTo(0.73f, -1.10f); close() }
 
-private val beam = LinearGradient(0f, 0f, 1f, 0f, 0x80FFE9A8.toInt(), 0x00FFE9A8, Shader.TileMode.CLAMP)
-
-private fun LyricStage.car(c: Canvas, a: Float, ink: Int) {
-    val t = clock; val z = 64 * d; val road = H * 0.935f
-    val x = W * (0.5f + 0.16f * sin(t * 0.8f)) - (1 - ease(a)) * W * 0.9f; val y = road - z * 0.30f + 0.8f * d * sin(t * 17)
-    fill.color = alpha(Color.BLACK, a * 0.35f); c.drawRect(0f, road, W, H, fill)
-    stroke.strokeWidth = 2 * d; stroke.color = alpha(ink, a * 0.7f)
-    val gap = 46 * d; var q = -(t * 330 * d) % gap
-    while (q < W) { c.drawLine(q, road + (H - road) * 0.55f, q + gap * 0.5f, road + (H - road) * 0.55f, stroke); q += gap }
-    for (k in 0 until 9) {          // el aire que deja atrás
-        val u = 1.2f - (r(k, 51) + t * (0.9f + 0.6f * r(k, 52))) % 1.4f; val yy = road - z * (0.02f + 0.75f * r(k, 53))
-        stroke.strokeWidth = 1.3f * d; stroke.color = alpha(ink, a * 0.35f); c.drawLine(u * W, yy, u * W + (22 + 40 * r(k, 54)) * d, yy, stroke)
+/** Un 4x4 de lujo que llega de frente por la carretera, desde el horizonte. */
+private fun LyricStage.car(c: Canvas, since: Float, a: Float, ink: Int) {
+    val t = clock; val top = H * 0.50f; val cx = W / 2
+    path.reset(); path.moveTo(cx - W * 0.02f, top); path.lineTo(cx + W * 0.02f, top); path.lineTo(cx + W * 0.62f, H); path.lineTo(cx - W * 0.62f, H); path.close()
+    fill.color = alpha(0xFF0C0E13.toInt(), a * 0.62f); c.drawPath(path, fill)
+    stroke.strokeWidth = 1.6f * d; stroke.color = alpha(ink, a * 0.55f)
+    for (side in -1..1 step 2) c.drawLine(cx + side * W * 0.02f, top, cx + side * W * 0.62f, H, stroke)
+    for (k in 0 until 7) {          // las rayas se acercan en perspectiva
+        val z0 = ((k + t * 2.6f) % 7) / 7f; val u0 = z0 * z0 * z0; val z1 = z0 + 0.07f; val u1 = z1 * z1 * z1
+        for (side in -1..1 step 2) {
+            val lane = side * W * 0.30f; val w0 = 5 * d * u0; val w1 = 5 * d * u1; val x0 = cx + lane * u0; val x1 = cx + lane * u1; val y0 = top + (H - top) * u0; val y1 = top + (H - top) * u1
+            path.reset(); path.moveTo(x0 - w0, y0); path.lineTo(x0 + w0, y0); path.lineTo(x1 + w1, y1); path.lineTo(x1 - w1, y1); path.close()
+            fill.color = alpha(ink, a * 0.7f); c.drawPath(path, fill)
+        }
     }
-    c.save(); c.translate(x, y); c.rotate(-0.8f + 0.5f * sin(t * 3))
-    c.save(); c.translate(z * 0.92f, 0f); c.scale(z * 2.2f, z)          // faros
-    path.reset(); path.moveTo(0f, -0.04f); path.lineTo(1f, -0.34f); path.lineTo(1f, 0.30f); path.lineTo(0f, 0.05f); path.close()
-    fill.color = Color.WHITE; fill.shader = beam; fill.alpha = (a * 255).toInt(); c.drawPath(path, fill); fill.shader = null; fill.alpha = 255; c.restore()
-    unit(c, carBody, 0f, 0f, z, 0f, 0xFFE23B3B.toInt(), a); unit(c, carGlass, 0f, 0f, z, 0f, 0xFF12161F.toInt(), a * 0.9f)
-    stroke.strokeWidth = 1.4f * d; stroke.color = alpha(Color.WHITE, a * 0.45f); c.drawLine(-z * 0.90f, -z * 0.12f, z * 0.62f, -z * 0.10f, stroke)
-    fill.color = alpha(0xFFFFF3CF.toInt(), a); c.drawOval(z * 0.84f, -z * 0.08f, z * 0.98f, z * 0.01f, fill)
-    fill.color = alpha(0xFFFFB0A0.toInt(), a); c.drawRect(-z * 1.0f, -z * 0.10f, -z * 0.92f, -z * 0.02f, fill)
-    for (w in 0..1) {
-        val wx = z * (if (w == 0) -0.60f else 0.62f); val wy = z * 0.12f; val rr = z * 0.18f
-        fill.color = alpha(0xFF0B0D12.toInt(), a); c.drawCircle(wx, wy, rr, fill)
-        fill.color = alpha(0xFFC9D0DA.toInt(), a); c.drawCircle(wx, wy, rr * 0.62f, fill)
-        c.save(); c.rotate(t * 620, wx, wy); stroke.strokeWidth = 1.8f * d; stroke.color = alpha(0xFF3A4150.toInt(), a)
-        for (k in 0 until 5) { c.rotate(72f, wx, wy); c.drawLine(wx, wy, wx, wy - rr * 0.56f, stroke) }
-        c.restore()
+    val come = ease((since / 1500f).coerceIn(0f, 1f)); val near = 0.06f + 0.94f * come
+    val z = H * 0.245f * near * (1 + 0.035f * sin(t * 1.3f))
+    val x = cx + W * 0.05f * sin(t * 0.9f) * near; val y = top + (H * 0.985f - top) * near
+    val bump = 0.010f * sin(t * 15) + 0.008f * sin(t * 23)
+    c.save(); c.translate(x, y); c.scale(z, z); c.rotate(0.9f * sin(t * 1.8f))
+    fun box(l: Float, tp: Float, r: Float, b: Float, q: Float, color: Int) { fill.color = alpha(color, a); c.drawRoundRect(l, tp, r, b, q, q, fill) }
+    val dark = 0xFF0D0F14.toInt(); val chrome = 0xFFD5DCE6.toInt()
+    fill.color = alpha(Color.BLACK, a * 0.5f); c.drawOval(-1.15f, -0.09f, 1.15f, 0.07f, fill)
+    for (side in -1..1 step 2) { box(side * 0.79f - 0.18f, -0.46f, side * 0.79f + 0.18f, 0f, 0.07f, 0xFF08090C.toInt()); for (k in 0..3) { fill.color = alpha(0xFF2A2F38.toInt(), a); val yy = -0.32f + ((k * 0.09f + t * 1.9f) % 0.34f); c.drawRect(side * 0.79f - 0.15f, yy, side * 0.79f + 0.15f, yy + 0.025f, fill) } }
+    c.translate(0f, bump)           // la carrocería bota sobre las ruedas
+    fun painted(draw: () -> Unit) { fill.color = Color.WHITE; fill.shader = carPaint; fill.alpha = (a * 255).toInt().coerceIn(0, 255); draw(); fill.shader = null; fill.alpha = 255 }
+    for (side in -1..1 step 2) { box(side * 1.04f - 0.10f, -1.24f, side * 1.04f + 0.10f, -1.04f, 0.05f, 0xFF2C323D.toInt()); box(side * 0.94f - 0.06f, -1.12f, side * 0.94f + 0.06f, -1.07f, 0.01f, dark) }
+    painted { c.drawPath(carCabin, fill) }
+    fill.color = alpha(0xFF0B1018.toInt(), a); c.drawPath(carWindow, fill)
+    c.save(); c.clipPath(carWindow); fill.color = alpha(Color.WHITE, a * 0.13f)
+    val g = -1.3f + (t * 0.5f) % 2.6f       // reflejo que cruza el cristal
+    path.reset(); path.moveTo(g, -1.05f); path.lineTo(g + 0.30f, -1.65f); path.lineTo(g + 0.55f, -1.65f); path.lineTo(g + 0.25f, -1.05f); path.close(); c.drawPath(path, fill); c.restore()
+    box(-0.58f, -1.84f, 0.58f, -1.75f, 0.03f, dark)
+    for (k in 0..3) box(-0.50f + k * 0.27f, -1.82f, -0.31f + k * 0.27f, -1.77f, 0.02f, 0xFFFFE9B0.toInt())
+    painted { c.drawRoundRect(-0.90f, -1.10f, 0.90f, -0.90f, 0.07f, 0.07f, fill); c.drawRoundRect(-1f, -0.98f, 1f, -0.26f, 0.07f, 0.07f, fill) }
+    stroke.strokeWidth = 0.014f; stroke.color = alpha(Color.WHITE, a * 0.45f); c.drawLine(-0.86f, -1.085f, 0.86f, -1.085f, stroke); c.drawLine(-0.42f, -1.07f, -0.38f, -0.93f, stroke); c.drawLine(0.42f, -1.07f, 0.38f, -0.93f, stroke)
+    for (side in -1..1 step 2) { box(side * 0.96f - 0.12f, -0.80f, side * 0.96f + 0.12f, -0.24f, 0.05f, dark); box(side * 0.80f - 0.09f, -1.14f, side * 0.80f + 0.09f, -1.07f, 0.03f, 0xFFFFA63A.toInt()) }
+    // parrilla cromada, sin el emblema de ninguna marca
+    box(-0.43f, -0.90f, 0.43f, -0.48f, 0.05f, chrome); box(-0.40f, -0.87f, 0.40f, -0.51f, 0.04f, dark)
+    for (k in 0..2) box(-0.40f, -0.81f + k * 0.10f, 0.40f, -0.775f + k * 0.10f, 0.01f, chrome)
+    for (k in -3..3) box(k * 0.11f - 0.006f, -0.87f, k * 0.11f + 0.006f, -0.51f, 0f, 0xFF59616E.toInt())
+    box(-1.04f, -0.44f, 1.04f, -0.19f, 0.06f, 0xFF171A21.toInt()); box(-0.46f, -0.24f, 0.46f, -0.15f, 0.03f, 0xFFA9B2BF.toInt())
+    box(-0.24f, -0.41f, 0.24f, -0.29f, 0.02f, 0xFFF1F3F6.toInt()); for (side in -1..1 step 2) box(side * 0.64f - 0.15f, -0.34f, side * 0.64f + 0.15f, -0.30f, 0.02f, 0xFFFFF3D0.toInt())
+    for (side in -1..1 step 2) {
+        val lx = side * 0.65f; val ly = -0.69f
+        fill.color = alpha(chrome, a); c.drawCircle(lx, ly, 0.185f, fill); fill.color = alpha(dark, a); c.drawCircle(lx, ly, 0.160f, fill)
+        stroke.strokeWidth = 0.035f; stroke.color = alpha(Color.WHITE, a); c.drawCircle(lx, ly, 0.125f, stroke); fill.color = alpha(0xFFFFF6DC.toInt(), a); c.drawCircle(lx, ly, 0.075f, fill)
+    }
+    for (side in -1..1 step 2) {    // destello; de lejos, los faros son casi lo único que se ve
+        c.save(); c.translate(side * 0.65f, -0.69f); val gl = (0.72f + 0.05f * sin(t * 7)) * (1 + 1.6f * (1 - come)); c.scale(gl, gl)
+        fill.color = Color.WHITE; fill.shader = lamp; fill.alpha = (a * (150 + 70 * (1 - come))).toInt().coerceIn(0, 255); c.drawCircle(0f, 0f, 1f, fill); fill.shader = null; fill.alpha = 255; c.restore()
     }
     c.restore()
 }
