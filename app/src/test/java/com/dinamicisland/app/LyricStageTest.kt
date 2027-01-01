@@ -127,7 +127,13 @@ class LyricStageTest {
         }
         // cantado muy deprisa: la frase entera, no palabra a palabra
         val rap = LrcParser.parse("[00:01.00]uno dos tres cuatro cinco seis siete ocho nueve diez\n[00:02.50]once doce trece catorce quince dieciséis diecisiete")
-        assertEquals(Scene.BOKEH, StagePlan.build(rap, 10_000, 3).first { it.line != null }.scene)
+        for (sd in 1L..30L) assertTrue(StagePlan.build(rap, 10_000, sd).first { it.line != null }.scene.whole)
+        // baraja: en las primeras 15 escenas salen las 15 formas
+        val long = LrcParser.parse((0 until 30).joinToString("\n") { "[%02d:%02d.00]te busco entre la gente".format(it * 4 / 60, it * 4 % 60) })
+        for (sd in 1L..20L) {
+            val sc = StagePlan.build(long, 124_000, sd).filter { it.line != null }.map { it.scene }
+            assertEquals(Scene.lyric.toSet(), sc.take(15).toSet()); for (k in 1 until sc.size) assertNotEquals(sc[k - 1], sc[k])
+        }
     }
 
     @Test fun wordsHaveMeaning() {

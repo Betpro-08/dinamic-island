@@ -10,7 +10,7 @@ Este documento es el traspaso de la conversación en la que se hizo la app. Expl
 
 - Repositorio: https://github.com/Betpro-08/dinamic-island (público, rama `main`).
 - Paquete (applicationId): `com.dinamicisland.app`.
-- Versión actual: **2.30** (versionCode **41**).
+- Versión actual: **2.31** (versionCode **42**).
 - El usuario habla español: toda la interfaz y los mensajes van en español.
 
 ### Lo que hace hoy
@@ -406,3 +406,11 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 - Las letras ya guardadas se vuelven a buscar una vez al sonar (`LyricsStore.stale`) y, si no los tienen, otra vez al mes.
 - Sin tiempos reales se reparten por sílabas (`LrcParser.estimate`) y la letra animada junta las palabras en grupos de hasta 3.
 - Descartado: escuchar lo que suena en Spotify para sacar los tiempos; sus normas no lo permiten.
+
+## 2.31 — Diez formas más y un probador
+
+- Al usuario las cinco escenas se le hacían repetitivas. Nuevas en `LyricScenes.kt`: máquina, túnel, carrusel, neón, cartel, aeropuerto, líquido, piezas, foco y cintas. Son 15 (`Scene.lyric`), más el disco.
+- `StagePlan` reparte como una baraja: no repite ninguna hasta que han salido todas. Las frases de 3,5 s o más cambian de escena cada una; las cortas, cada dos.
+- Lo cantado muy deprisa usa una de las que enseñan la frase entera (`Scene.whole`).
+- Música → «Probar las formas» (pantalla 11): toca una para verla o «Verlas todas seguidas», con los colores de lo que suena.
+- Para añadir otra: un valor en `Scene`, su fondo en `moreBackground` y su texto en `moreText`. El probador la recoge solo.

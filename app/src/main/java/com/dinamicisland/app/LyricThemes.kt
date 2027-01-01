@@ -65,7 +65,17 @@ object LyricThemes {
     }
 }
 
-enum class Scene { VINYL, GLOW, SPLIT, DOTS, HORIZON, BOKEH }
+/** Formas de enseñar la letra. [whole]: se ve la frase entera, así que sirve también si se canta muy deprisa. */
+enum class Scene(val label: String, val whole: Boolean = false) {
+    VINYL("Disco"), GLOW("Luces"), SPLIT("Diagonal"), DOTS("Puntos"), HORIZON("Horizonte"), BOKEH("Burbujas", true),
+    TYPER("Máquina", true), TUNNEL("Túnel"), RING("Carrusel"), NEON("Neón"), POSTER("Cartel"), FLAPS("Aeropuerto"),
+    LIQUID("Líquido"), SHARDS("Piezas"), SPOT("Foco", true), TAPES("Cintas");
+
+    companion object {
+        /** Las que llevan letra; el disco es para cuando no la hay. */
+        val lyric = entries - VINYL
+    }
+}
 
 /** Una frase con el momento de cada palabra, o de cada grupo si van muy seguidas. */
 class StageLine(val words: List<String>, val starts: LongArray, val end: Long, val theme: LyricTheme?, val themeAt: Long, val keys: BooleanArray) {
@@ -79,12 +89,13 @@ object StagePlan {
     private const val HOLD = 3500L          // lo que se queda la última palabra antes de volver al disco
     private const val FAST = 230L           // por debajo, palabra a palabra no se podría leer
 
-    fun build(lines: List<LrcLine>, durMs: Long, seed: Long): List<Segment> {
+    fun build(lines: List<LrcLine>, durMs: Long, seed: Long, only: Scene? = null): List<Segment> {
         val rnd = java.util.Random(seed)
         val out = ArrayList<Segment>()
-        val bag = listOf(Scene.GLOW, Scene.SPLIT, Scene.DOTS, Scene.HORIZON, Scene.BOKEH)
-        var scene = bag[rnd.nextInt(bag.size)]
-        var used = 0
+        val whole = Scene.lyric.filter { it.whole }
+        val deck = ArrayList<Scene>()
+        var scene = only ?: Scene.VINYL
+        var left = 0                            // frases que le quedan a la escena
         fun vinyl(a: Long, b: Long) { if (b > a) out.add(Segment(a, b, Scene.VINYL, null)) }
         val first = lines.firstOrNull() ?: return out
         vinyl(0, first.timeMs)
@@ -103,14 +114,18 @@ object StagePlan {
             val keys = BooleanArray(words.size) { themes[it] != null || (at < 0 && it == longest && words.size > 2) }
             val long = end - l.timeMs > dur + HOLD + 2500
             val stop = if (long) l.timeMs + dur + HOLD else end
-            // la escena cambia cada dos frases, sin repetir la anterior
-            if (used == 2) { val prev = scene; scene = bag.filter { it != prev }.let { it[rnd.nextInt(it.size)] }; used = 0 }
-            used++
-            val sc = if (dur / words.size < FAST) Scene.BOKEH else scene
-            // burbujas enseña la frase entera; en las demás, lo muy seguido va junto para que dé tiempo a leerlo
-            val g = if (sc == Scene.BOKEH) words.indices.map { listOf(it) } else groups(words, starts, if (l.real) 200L else 450L)
+            // como una baraja: no se repite ninguna hasta que han salido todas. Las frases cortas van de dos en dos
+            if (left == 0) {
+                if (deck.isEmpty()) { deck.addAll(Scene.lyric.shuffled(rnd)); if (deck[0] == scene) deck.add(deck.removeAt(0)) }
+                scene = only ?: deck.removeAt(0)
+                left = if (end - l.timeMs >= 3500) 1 else 2
+            }
+            left--
+            val sc = if (only == null && dur / words.size < FAST && !scene.whole) whole[out.size % whole.size] else scene
+            // si no se ve la frase entera, lo muy seguido va junto para que dé tiempo a leerlo
+            val g = if (sc.whole) words.indices.map { listOf(it) } else groups(words, starts, if (l.real) 200L else 450L)
             out.add(Segment(l.timeMs, stop, sc, StageLine(g.map { q -> q.joinToString(" ") { words[it] } }, LongArray(g.size) { starts[g[it][0]] }, stop, themes.getOrNull(at), if (at < 0) 0 else starts[at], BooleanArray(g.size) { q -> g[q].any { keys[it] } })))
-            if (long) { vinyl(stop, end); used = 2 }
+            if (long) { vinyl(stop, end); left = 0 }
         }
         return out
     }

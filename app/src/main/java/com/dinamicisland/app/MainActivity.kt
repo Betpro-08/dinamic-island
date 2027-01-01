@@ -28,6 +28,10 @@ import android.widget.*
 class MainActivity : Activity() {
     companion object {
         /** Solo se desactiva en las pruebas automáticas. */
+        // frases inventadas para el probador
+        private const val SCENE_LEN = 6600L
+        private const val SCENE_DEMO = "[00:00.10]<00:00.100>Te <00:00.380>busco <00:00.900>entre <00:01.300>la <00:01.480>gente\n" +
+            "[00:03.30]<00:03.300>y <00:03.480>el <00:03.650>mundo <00:04.250>se <00:04.480>detiene"
         @JvmStatic var animatePreview = true
         /** Pestañas de la barra, en orden: Isla, Avisos, Tiempo y Música. */
         private val NAV_TABS = intArrayOf(0, 6, 7, 2)
@@ -141,7 +145,7 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------ navegación
 
     /** Pantalla a la que se vuelve desde [i], o null si es una de las cuatro pestañas. */
-    private fun parentOf(i: Int): Int? = when (i) { 3, 4 -> 0; 5 -> 4; 8, 9, 10 -> 6; else -> null }
+    private fun parentOf(i: Int): Int? = when (i) { 3, 4 -> 0; 5 -> 4; 11 -> 2; 8, 9, 10 -> 6; else -> null }
 
     private fun show(target: Int) {
         val i = if (target == 1) 0 else target      // la antigua pestaña «Isla» es ahora la primera
@@ -161,7 +165,7 @@ class MainActivity : Activity() {
         tints.clear()
         val v = when (i) {
             2 -> lyricsTab(); 3 -> appsTab(); 4 -> modesTab(); 5 -> gamesScreen(); 6 -> alertsTab(); 7 -> weatherTab()
-            8 -> pausaScreen(); 9 -> dailyScreen(); 10 -> notifAppsScreen(); else -> homeTab()
+            8 -> pausaScreen(); 9 -> dailyScreen(); 10 -> notifAppsScreen(); 11 -> scenesScreen(); else -> homeTab()
         }
         content.addView(v, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         if (same) { if (keepScroll > 0) v.post { v.scrollTo(0, keepScroll) } }
@@ -536,6 +540,7 @@ class MainActivity : Activity() {
             switch(Prefs.lyrics(this)) { Prefs.setLyrics(this, it) }))
         col.addView(row(0, "Letra animada", "Al abrir la isla, cada frase entra sobre un fondo con los colores de la portada",
             switch(Prefs.lyricStage(this)) { Prefs.setLyricStage(this, it) }))
+        col.addView(link(0, "Probar las formas", "Mira las ${Scene.lyric.size} maneras en que puede salir la letra", 11))
 
         // ---- analizar
         col.addView(section("Letras de una playlist"))
@@ -595,6 +600,72 @@ class MainActivity : Activity() {
         PlaylistAnalyzer.listener = { updateResults() }
         updateResults()
         pendingLink = null
+        return scroll(col)
+    }
+
+    /** Probador: cada forma de la letra animada, suelta o todas seguidas, con los colores de lo que suena. */
+    private fun scenesScreen(): View {
+        val col = column()
+        backTo(col, 2)
+        col.addView(header("Formas de la letra", "Toca una para verla. En una canción se van turnando solas."))
+        val all = Scene.lyric
+        val demo = LrcParser.parse(SCENE_DEMO)
+        val stage = LyricStage(this)
+        val art = MediaListenerService.song()?.third ?: demoArt()
+        val small = android.graphics.Bitmap.createScaledBitmap(art.copy(android.graphics.Bitmap.Config.ARGB_8888, false), 32, 32, true)
+        stage.setArt(art)
+        stage.setColors(ArtColors.fromPixels(IntArray(32 * 32).also { small.getPixels(it, 0, 32, 0, 0, 32, 32) }))
+        col.addView(stage, LinearLayout.LayoutParams(MATCH_PARENT, dpi(190)).apply { setMargins(dpi(22), dpi(4), dpi(22), 0) })
+        val name = text("", 20f, pal.ink, true).apply { setPadding(dpi(22), dpi(14), dpi(22), dpi(6)) }
+        col.addView(name)
+
+        val chips = ArrayList<Pair<TextView, GradientDrawable>>()
+        var at = 0
+        var chain = false
+        var t0 = 0L
+        var playAll: TextView? = null
+        fun paint() {
+            name.text = "${all[at].label} · ${at + 1} de ${all.size}"
+            for ((k, ch) in chips.withIndex()) {
+                val on = k == at
+                ch.second.setColor(if (on) accent else surface); ch.first.setTextColor(if (on) pal.onAccent else pal.ink); ch.first.isSelected = on
+            }
+            playAll?.text = if (chain) "Parar" else "Verlas todas seguidas"
+        }
+        fun pick(k: Int) { at = k; t0 = android.os.SystemClock.uptimeMillis(); stage.setDemo(demo, SCENE_LEN, all[k]); paint() }
+
+        val both = button("", true) { chain = !chain; if (chain) pick(0) else paint() }
+        playAll = both
+        col.addView(both, padLp())
+        for (r in all.indices step 3) {
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (k in r until r + 3) {
+                val lp = LinearLayout.LayoutParams(0, dpi(48), 1f).apply { if (k > r) leftMargin = dpi(8) }
+                if (k !in all.indices) { line.addView(View(this), lp); continue }
+                val shape = GradientDrawable().apply { cornerRadius = dp(14f) }
+                val ch = text(all[k].label, 14f, pal.ink, true).apply {
+                    gravity = Gravity.CENTER; isFocusable = true; maxLines = 1; background = shape; foreground = ripple(14f)
+                    setOnClickListener { chain = false; pick(k) }
+                }
+                chips.add(ch to shape)
+                line.addView(ch, lp)
+            }
+            col.addView(line, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dpi(22), dpi(8), dpi(22), 0) })
+        }
+        tinted { paint() }
+        pick(0)
+
+        val frame = object : android.view.Choreographer.FrameCallback {
+            override fun doFrame(t: Long) {
+                if (!stage.isAttachedToWindow || previewLoop !== this) return
+                val p = android.os.SystemClock.uptimeMillis() - t0
+                if (p < SCENE_LEN) stage.step(p) else pick(if (chain) (at + 1) % all.size else at)
+                android.view.Choreographer.getInstance().postFrameCallback(this)
+            }
+        }
+        // mismo bucle que la vista previa: se para al salir de la pantalla o de la app
+        if (animatePreview) { previewLoop = frame; ui.post { if (previewLoop === frame) android.view.Choreographer.getInstance().postFrameCallback(frame) } }
+        else stage.step(1700)
         return scroll(col)
     }
 
@@ -1290,7 +1361,7 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------ Pausa y avisos diarios
 
     private fun backTo(col: LinearLayout, to: Int) {
-        val label = when (to) { 0 -> "Isla"; 4 -> "Modos"; else -> "Avisos" }
+        val label = when (to) { 0 -> "Isla"; 2 -> "Música"; 4 -> "Modos"; else -> "Avisos" }
         val b = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dpi(48)
             setPadding(dpi(14), dpi(8), dpi(20), 0); contentDescription = "Volver a $label"; isFocusable = true

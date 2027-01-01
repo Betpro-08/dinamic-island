@@ -17,10 +17,10 @@ import kotlin.math.sin
  * No tiene reloj propio: la isla llama a [step] en cada fotograma, solo mientras está abierta y suena.
  */
 class LyricStage(ctx: Context) : View(ctx) {
-    private val d = ctx.resources.displayMetrics.density
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
-    private val tp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+    internal val d = ctx.resources.displayMetrics.density
+    internal val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    internal val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    internal val tp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
     private val serif = Typeface.create("serif", Typeface.BOLD)
     private val black = Typeface.create("sans-serif-black", Typeface.NORMAL)
     private val narrow = Typeface.create("sans-serif-condensed", Typeface.BOLD)
@@ -30,18 +30,18 @@ class LyricStage(ctx: Context) : View(ctx) {
     /** Reparto de escenas; cambia cada vez que suena una canción. */
     var seed = System.nanoTime()
 
-    private var pos = 0L
+    internal var pos = 0L
     private var lastAt = 0L
     /** Tiempo del fondo: avanza seguido aunque la posición de la canción se corrija unas décimas. */
-    private var clock = 0f
+    internal var clock = 0f
 
-    private var deep = 0xFF0B1020.toInt()
-    private var mid = 0xFF20305A.toInt()
-    private var strong = 0xFF3A4FA0.toInt()
-    private var hi = 0xFFB9C6FF.toInt()
-    private var pale = 0xFFE9ECFA.toInt()
-    private var glowA: RadialGradient? = null
-    private var glowB: RadialGradient? = null
+    internal var deep = 0xFF0B1020.toInt()
+    internal var mid = 0xFF20305A.toInt()
+    internal var strong = 0xFF3A4FA0.toInt()
+    internal var hi = 0xFFB9C6FF.toInt()
+    internal var pale = 0xFFE9ECFA.toInt()
+    internal var glowA: RadialGradient? = null
+    internal var glowB: RadialGradient? = null
     private var baseShader: LinearGradient? = null
     private var skyShader: LinearGradient? = null
     private var inkShader: LinearGradient? = null
@@ -49,7 +49,7 @@ class LyricStage(ctx: Context) : View(ctx) {
     private var artShader: BitmapShader? = null
     private var dots: Bitmap? = null
     private val clip = Path()
-    private val path = Path()
+    internal val path = Path()
     private val m = Matrix()
 
     // ------------------------------------------------------------ datos
@@ -59,7 +59,15 @@ class LyricStage(ctx: Context) : View(ctx) {
         if (newSong) seed = System.nanoTime()
         lines = l
         segs = if (l == null) emptyList() else StagePlan.build(l, durMs, seed)
-        glowLayouts.clear(); bokehLayouts.clear()
+        glowLayouts.clear(); bokehLayouts.clear(); moreLayouts.clear()
+        invalidate()
+    }
+
+    /** Probador de la app: las frases de [l] siempre con la misma forma. */
+    fun setDemo(l: List<LrcLine>, durMs: Long, scene: Scene) {
+        lines = l; pos = 0
+        segs = StagePlan.build(l, durMs, seed, scene)
+        glowLayouts.clear(); bokehLayouts.clear(); moreLayouts.clear()
         invalidate()
     }
 
@@ -102,13 +110,13 @@ class LyricStage(ctx: Context) : View(ctx) {
 
     // ------------------------------------------------------------ dibujo
 
-    private val W get() = width.toFloat()
-    private val H get() = height.toFloat()
+    internal val W get() = width.toFloat()
+    internal val H get() = height.toFloat()
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         if (w == 0 || h == 0) return
         clip.reset(); clip.addRoundRect(0f, 0f, W, H, 22 * d, 22 * d, Path.Direction.CW)
-        glowLayouts.clear(); bokehLayouts.clear()
+        glowLayouts.clear(); bokehLayouts.clear(); moreLayouts.clear()
         shaders()
     }
 
@@ -152,7 +160,8 @@ class LyricStage(ctx: Context) : View(ctx) {
             Scene.SPLIT -> splitText(c, l, before)
             Scene.DOTS -> dotsText(c, l, before)
             Scene.HORIZON -> horizonText(c, l, before)
-            else -> bokehText(c, l, i)
+            Scene.BOKEH -> bokehText(c, l, i)
+            else -> moreText(c, s.scene, l, i, before)
         }
     }
 
@@ -187,12 +196,13 @@ class LyricStage(ctx: Context) : View(ctx) {
                     c.drawCircle(x, y, r, fill)
                 }
             }
+            else -> moreBackground(c, s)
         }
     }
 
-    private fun base(c: Canvas) { fill.color = Color.WHITE; fill.shader = baseShader; c.drawRect(0f, 0f, W, H, fill); fill.shader = null }
+    internal fun base(c: Canvas) { fill.color = Color.WHITE; fill.shader = baseShader; c.drawRect(0f, 0f, W, H, fill); fill.shader = null }
 
-    private fun blob(c: Canvas, g: Shader?, x: Float, y: Float, rad: Float) {
+    internal fun blob(c: Canvas, g: Shader?, x: Float, y: Float, rad: Float) {
         if (g == null) return
         c.save(); c.translate(x, y); c.scale(rad, rad)
         fill.color = Color.WHITE; fill.shader = g
@@ -254,7 +264,7 @@ class LyricStage(ctx: Context) : View(ctx) {
         c.drawLine(0f, y0, W, y0, stroke)
     }
 
-    private fun cover(c: Canvas, x: Float, y: Float, rad: Float, deg: Float, a: Float) {
+    internal fun cover(c: Canvas, x: Float, y: Float, rad: Float, deg: Float, a: Float) {
         val b = art; val sh = artShader
         if (b == null || sh == null) { fill.color = alpha(strong, a); c.drawCircle(x, y, rad, fill); return }
         val k = 2 * rad / min(b.width, b.height)
@@ -288,14 +298,15 @@ class LyricStage(ctx: Context) : View(ctx) {
 
     // ------------------------------------------------------------ palabras
 
-    private fun fit(word: String, face: Typeface, maxSize: Float, maxW: Float): Float {
+    internal fun fit(word: String, face: Typeface, maxSize: Float, maxW: Float): Float {
         tp.typeface = face; tp.textSize = 100f; tp.textScaleX = 1f
         return min(maxSize, 100f * maxW / tp.measureText(word).coerceAtLeast(1f))
     }
 
-    private class Placed(val x: FloatArray, val y: FloatArray, val size: FloatArray)
+    internal class Placed(val x: FloatArray, val y: FloatArray, val size: FloatArray)
     private val glowLayouts = HashMap<Int, Placed>()
     private val bokehLayouts = HashMap<Int, Placed>()
+    internal val moreLayouts = HashMap<Int, Placed>()
 
     /** Luces: las palabras se van colocando y la vista las sigue; las anteriores quedan atrás. */
     private fun glowText(c: Canvas, l: StageLine, i: Int) {
@@ -333,7 +344,7 @@ class LyricStage(ctx: Context) : View(ctx) {
     }
 
     /** La palabra clave va del color de la portada; el fuego y el sol, en cálido. */
-    private fun keyColor(l: StageLine) = if (l.theme == LyricTheme.FIRE || l.theme == LyricTheme.SUN) 0xFFFFC26B.toInt() else hi
+    internal fun keyColor(l: StageLine) = if (l.theme == LyricTheme.FIRE || l.theme == LyricTheme.SUN) 0xFFFFC26B.toInt() else hi
 
     private fun half(w: String, size: Float): Float { tp.typeface = serif; tp.textScaleX = 1f; tp.textSize = size; return tp.measureText(w) / 2 }
 
@@ -370,7 +381,7 @@ class LyricStage(ctx: Context) : View(ctx) {
     }
 
     /** Dibuja letra a letra, centrado; [each] coloca cada una (el origen es el centro de la letra). */
-    private inline fun letters(c: Canvas, w: String, face: Typeface, h: Float, each: (Int, Float) -> Unit) {
+    internal inline fun letters(c: Canvas, w: String, face: Typeface, h: Float, each: (Int, Float) -> Unit) {
         tp.textSize = fit(w, face, H * h, W * 0.86f)
         tp.textAlign = Paint.Align.CENTER
         val size = tp.textSize
@@ -615,7 +626,7 @@ class LyricStage(ctx: Context) : View(ctx) {
         c.restore()
     }
 
-    private companion object {
+    internal companion object {
         const val HORIZON = 0.62f
         const val FADE = 450f
 
