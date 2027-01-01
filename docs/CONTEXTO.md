@@ -10,7 +10,7 @@ Este documento es el traspaso de la conversación en la que se hizo la app. Expl
 
 - Repositorio: https://github.com/Betpro-08/dinamic-island (público, rama `main`).
 - Paquete (applicationId): `com.dinamicisland.app`.
-- Versión actual: **2.29** (versionCode **40**).
+- Versión actual: **2.30** (versionCode **41**).
 - El usuario habla español: toda la interfaz y los mensajes van en español.
 
 ### Lo que hace hoy
@@ -398,3 +398,11 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 - Efectos nuevos en la letra animada: corazón roto, flores, viento, ciudad, reloj y fiesta (`LyricTheme` BROKEN, FLOWERS, WIND, CITY, CLOCK, PARTY).
 - Ya no se mira el idioma (lo pidió el usuario): una sola lista `LyricThemes.words` con español e inglés para todas las canciones. Sustituye a lo dicho en 2.27 y 2.28.
 - «Sea» y «seas» solo son el mar tras «the», «deep», «open», «by», «my», «seven» o «high», porque en español («lo que sea») significan otra cosa. La lista de palabras condicionadas es `LyricThemes.after`.
+
+## 2.30 — Tiempos reales de cada palabra
+
+- LRCLIB sí da el momento de cada palabra en muchas canciones: `hasWordSync` y el campo `lyricsfile` (YAML). `LyricsFile.toLrc` lo pasa a LRC con `<mm:ss.mmm>` delante de cada palabra, y así se guarda en el móvil.
+- `LrcLib.lookup` prefiere la ficha con tiempos por palabra: la exacta, luego título y artista, y luego solo título si la letra coincide al 80 %. Nunca con más de 2 s de diferencia de duración.
+- Las letras ya guardadas se vuelven a buscar una vez al sonar (`LyricsStore.stale`) y, si no los tienen, otra vez al mes.
+- Sin tiempos reales se reparten por sílabas (`LrcParser.estimate`) y la letra animada junta las palabras en grupos de hasta 3.
+- Descartado: escuchar lo que suena en Spotify para sacar los tiempos; sus normas no lo permiten.

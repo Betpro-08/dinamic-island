@@ -183,14 +183,20 @@ class IslandController(base: Context) : IslandActions {
             if (Prefs.lyrics(ctx) && title.isNotBlank()) {
                 if (lyricsCache.containsKey(key)) lyrics = lyricsCache[key]
                 else io.execute {
-                    val l = LyricsStore.load(ctx, title, artist) ?: runCatching {
-                        val r = LrcLib.lookup(title, artist, album, dur / 1000)
-                        r.synced?.let { LyricsStore.save(ctx, title, artist, it) }
-                        r.synced?.let { LrcParser.parse(it) }?.takeIf { it.isNotEmpty() }
-                    }.getOrNull()
-                    main.post {
+                    fun show(l: List<LrcLine>?) = main.post {
                         lyricsCache[key] = l
                         if (trackKey == key) { lyrics = l; render() }
+                    }
+                    // la guardada sale al instante; si no tiene tiempos por palabra, se buscan mientras suena
+                    val saved = LyricsStore.load(ctx, title, artist)
+                    if (saved != null) show(saved)
+                    if (saved == null || LyricsStore.stale(ctx, title, artist)) {
+                        val l = runCatching {
+                            val r = LrcLib.lookup(title, artist, album, dur / 1000)
+                            r.synced?.let { LyricsStore.save(ctx, title, artist, it) }
+                            r.synced?.let { LrcParser.parse(it) }?.takeIf { it.isNotEmpty() }
+                        }.getOrNull()
+                        if (saved == null || l?.any { it.real } == true) show(l)
                     }
                 }
             }

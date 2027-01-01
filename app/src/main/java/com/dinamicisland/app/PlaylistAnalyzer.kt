@@ -96,8 +96,10 @@ object PlaylistAnalyzer {
         for (row in j.rows) pool.execute {
             if (j.cancelled) return@execute
             val t = row.track
-            val r = if (LyricsStore.load(c, t.title, t.artists) != null) LyricsResult(LyricsKind.SYNCED)
+            val saved = LyricsStore.load(c, t.title, t.artists) != null
+            var r = if (saved && !LyricsStore.stale(c, t.title, t.artists)) LyricsResult(LyricsKind.SYNCED)
             else LrcLib.lookup(t.title, t.artists, t.album, t.durationMs / 1000)
+            if (saved && r.synced == null) r = LyricsResult(LyricsKind.SYNCED)
             r.synced?.let { LyricsStore.save(c, t.title, t.artists, it) }
             row.kind = r.kind
             j.checked.incrementAndGet()

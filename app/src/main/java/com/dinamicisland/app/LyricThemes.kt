@@ -67,7 +67,7 @@ object LyricThemes {
 
 enum class Scene { VINYL, GLOW, SPLIT, DOTS, HORIZON, BOKEH }
 
-/** Una frase con el momento aproximado de cada palabra (LRCLIB solo da el de la frase). */
+/** Una frase con el momento de cada palabra, o de cada grupo si van muy seguidas. */
 class StageLine(val words: List<String>, val starts: LongArray, val end: Long, val theme: LyricTheme?, val themeAt: Long, val keys: BooleanArray) {
     fun wordAt(t: Long): Int { var k = 0; while (k + 1 < starts.size && starts[k + 1] <= t) k++; return k }
 }
@@ -91,13 +91,12 @@ object StagePlan {
         for ((i, l) in lines.withIndex()) {
             val end = lines.getOrNull(i + 1)?.timeMs ?: maxOf(l.timeMs + 6000, durMs)
             if (end <= l.timeMs) continue
-            val words = l.text.split(' ').filter { it.any(Char::isLetterOrDigit) }
+            val all = l.text.split(Regex("\\s+"))
+            val valid = all.indices.filter { all[it].any(Char::isLetterOrDigit) }
+            val words = valid.map { all[it] }
             if (words.isEmpty()) { vinyl(l.timeMs, end); continue }
-            val dur = minOf(end - l.timeMs, maxOf(1500L, l.text.length * 110L))
-            val total = words.sumOf { it.length + 2 }.toLong()
-            val starts = LongArray(words.size)
-            var cum = 0L
-            for (k in words.indices) { starts[k] = l.timeMs + dur * cum / total; cum += words[k].length + 2 }
+            val starts = LongArray(words.size) { l.starts[valid[it]] }
+            val dur = minOf(end, starts.last() + maxOf(300L, words.last().length * 110L)) - l.timeMs
             val themes = words.mapIndexed { k, x -> LyricThemes.of(x, words.getOrNull(k - 1)) }
             val at = themes.indexOfFirst { it != null }
             val longest = words.indices.maxBy { words[it].length }
@@ -108,8 +107,21 @@ object StagePlan {
             if (used == 2) { val prev = scene; scene = bag.filter { it != prev }.let { it[rnd.nextInt(it.size)] }; used = 0 }
             used++
             val sc = if (dur / words.size < FAST) Scene.BOKEH else scene
-            out.add(Segment(l.timeMs, stop, sc, StageLine(words, starts, stop, themes.getOrNull(at), if (at < 0) 0 else starts[at], keys)))
+            // burbujas enseña la frase entera; en las demás, lo muy seguido va junto para que dé tiempo a leerlo
+            val g = if (sc == Scene.BOKEH) words.indices.map { listOf(it) } else groups(words, starts, if (l.real) 200L else 450L)
+            out.add(Segment(l.timeMs, stop, sc, StageLine(g.map { q -> q.joinToString(" ") { words[it] } }, LongArray(g.size) { starts[g[it][0]] }, stop, themes.getOrNull(at), if (at < 0) 0 else starts[at], BooleanArray(g.size) { q -> g[q].any { keys[it] } })))
             if (long) { vinyl(stop, end); used = 2 }
+        }
+        return out
+    }
+
+    /** Junta palabras seguidas (hasta 3) hasta que el grupo dure [min]. Con tiempos calculados disimula el error. */
+    private fun groups(words: List<String>, starts: LongArray, min: Long): List<List<Int>> {
+        val out = ArrayList<MutableList<Int>>()
+        for (k in words.indices) {
+            val g = out.lastOrNull()
+            if (g != null && starts[k] - starts[g[0]] < min && g.size < 3 && g.sumOf { words[it].length + 1 } + words[k].length <= 16) g.add(k)
+            else out.add(mutableListOf(k))
         }
         return out
     }

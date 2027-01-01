@@ -18,13 +18,23 @@ object LyricsStore {
     private fun dir(c: Context) = File(c.filesDir, "lyrics").apply { mkdirs() }
 
     fun save(c: Context, title: String, artist: String, lrc: String) {
-        runCatching { File(dir(c), key(title, artist) + ".lrc").writeText(lrc) }
+        runCatching { File(dir(c), key(title, artist) + ".lrc").writeText("$MARK\n$lrc") }
     }
 
     fun load(c: Context, title: String, artist: String): List<LrcLine>? = runCatching {
         val f = File(dir(c), key(title, artist) + ".lrc")
         if (f.exists()) LrcParser.parse(f.readText()).takeIf { it.isNotEmpty() } else null
     }.getOrNull()
+
+    private const val MARK = "[words]"
+    private const val RETRY_MS = 30L * 24 * 3600_000
+
+    /** Falta mirar si ya hay tiempos por palabra: se guardó antes de la 2.30, o hace un mes que no los tenía. */
+    fun stale(c: Context, title: String, artist: String): Boolean = runCatching {
+        val f = File(dir(c), key(title, artist) + ".lrc")
+        val t = f.readText()
+        !t.contains('<') && (!t.startsWith(MARK) || System.currentTimeMillis() - f.lastModified() > RETRY_MS)
+    }.getOrDefault(true)
 
     // ---- ajuste de cada canción: ms que se adelanta (+) o se atrasa (-) su letra
 
