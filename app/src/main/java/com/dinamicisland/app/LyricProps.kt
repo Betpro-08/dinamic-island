@@ -87,7 +87,56 @@ private val lamp = RadialGradient(0f, 0f, 1f, intArrayOf(0xFFFFFFFF.toInt(), 0x9
 private val carCabin = Path().apply { moveTo(-0.86f, -1.02f); lineTo(-0.76f, -1.64f); quadTo(-0.74f, -1.74f, -0.64f, -1.74f); lineTo(0.64f, -1.74f); quadTo(0.74f, -1.74f, 0.76f, -1.64f); lineTo(0.86f, -1.02f); close() }
 private val carWindow = Path().apply { moveTo(-0.73f, -1.10f); lineTo(-0.65f, -1.60f); lineTo(0.65f, -1.60f); lineTo(0.73f, -1.10f); close() }
 
-/** Un 4x4 de lujo que llega de frente por la carretera, desde el horizonte. */
+/** Qué coche sale: el deportivo o el 4x4. */
+internal var sportsCar = true
+
+private val sportPaint = LinearGradient(0f, -1.05f, 0f, -0.1f, intArrayOf(0xFFFFE070.toInt(), 0xFFFFB60A.toInt(), 0xFFC76E00.toInt()), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+private val sportCabin = Path().apply { moveTo(-0.70f, -0.66f); cubicTo(-0.58f, -0.86f, -0.48f, -1.00f, -0.36f, -1.03f); quadTo(0f, -1.08f, 0.36f, -1.03f); cubicTo(0.48f, -1.00f, 0.58f, -0.86f, 0.70f, -0.66f); close() }
+private val sportGlass = Path().apply { moveTo(-0.58f, -0.67f); cubicTo(-0.50f, -0.82f, -0.42f, -0.93f, -0.33f, -0.97f); quadTo(0f, -1.01f, 0.33f, -0.97f); cubicTo(0.42f, -0.93f, 0.50f, -0.82f, 0.58f, -0.67f); quadTo(0f, -0.75f, -0.58f, -0.67f); close() }
+private val sportBody = Path().apply {
+    moveTo(-0.97f, -0.10f); lineTo(-1.01f, -0.40f); cubicTo(-1.01f, -0.62f, -0.92f, -0.76f, -0.76f, -0.75f); cubicTo(-0.60f, -0.73f, -0.40f, -0.70f, 0f, -0.72f)
+    cubicTo(0.40f, -0.70f, 0.60f, -0.73f, 0.76f, -0.75f); cubicTo(0.92f, -0.76f, 1.01f, -0.62f, 1.01f, -0.40f); lineTo(0.97f, -0.10f); close()
+}
+// media cara: se dibuja dos veces, la segunda en espejo
+private val sportLamp = Path().apply { moveTo(-0.95f, -0.58f); lineTo(-0.50f, -0.42f); lineTo(-0.58f, -0.35f); lineTo(-0.88f, -0.42f); close() }
+private val sportIntake = Path().apply { moveTo(-0.95f, -0.32f); lineTo(-0.50f, -0.27f); lineTo(-0.36f, -0.12f); lineTo(-0.90f, -0.12f); close() }
+private val sportVent = Path().apply { moveTo(-0.40f, -0.62f); lineTo(-0.16f, -0.60f); lineTo(-0.20f, -0.50f); lineTo(-0.34f, -0.53f); close() }
+
+/** Deportivo bajo y ancho. En unidades: el suelo está en 0 y el ancho va de -1 a 1. */
+private fun LyricStage.sport(c: Canvas, a: Float, come: Float, bump: Float) {
+    val t = clock; val dark = 0xFF0B0D12.toInt(); val carbon = 0xFF1B1F27.toInt()
+    fun box(l: Float, tp: Float, r: Float, b: Float, q: Float, color: Int) { fill.color = alpha(color, a); c.drawRoundRect(l, tp, r, b, q, q, fill) }
+    fun shape(p: Path, color: Int) { fill.color = alpha(color, a); c.drawPath(p, fill) }
+    fun painted(p: Path) { fill.color = Color.WHITE; fill.shader = sportPaint; fill.alpha = (a * 255).toInt().coerceIn(0, 255); c.drawPath(p, fill); fill.shader = null; fill.alpha = 255 }
+    fun both(draw: () -> Unit) { draw(); c.save(); c.scale(-1f, 1f); draw(); c.restore() }
+    fill.color = alpha(Color.BLACK, a * 0.55f); c.drawOval(-1.18f, -0.07f, 1.18f, 0.06f, fill)
+    both { box(-1.0f, -0.42f, -0.68f, 0f, 0.05f, 0xFF08090C.toInt()); for (k in 0..2) { fill.color = alpha(0xFF2C313A.toInt(), a); val yy = -0.11f + (k * 0.035f + t * 0.5f) % 0.10f; c.drawRect(-0.97f, yy, -0.71f, yy + 0.012f, fill) } }
+    c.translate(0f, bump * 0.6f)
+    both { box(-0.72f, -1.02f, -0.67f, -0.70f, 0.01f, carbon); box(-1.0f, -1.14f, -0.94f, -0.94f, 0.02f, carbon) }       // alerón
+    box(-0.98f, -1.08f, 0.98f, -1.02f, 0.025f, carbon)
+    painted(sportCabin); shape(sportGlass, 0xFF0A0F18.toInt())
+    c.save(); c.clipPath(sportGlass); fill.color = alpha(Color.WHITE, a * 0.16f)
+    val g = -1f + (t * 0.5f) % 2f; path.reset(); path.moveTo(g, -0.64f); path.lineTo(g + 0.28f, -1.04f); path.lineTo(g + 0.46f, -1.04f); path.lineTo(g + 0.18f, -0.64f); path.close(); c.drawPath(path, fill); c.restore()
+    both { stroke.strokeWidth = 0.05f; stroke.color = alpha(0xFFC97F00.toInt(), a); c.drawLine(-0.74f, -0.70f, -0.88f, -0.82f, stroke); box(-1.05f, -0.88f, -0.83f, -0.775f, 0.04f, 0xFFE69A00.toInt()) }
+    painted(sportBody)
+    both {
+        stroke.strokeWidth = 0.013f; stroke.color = alpha(0xFF8F4E00.toInt(), a * 0.75f); c.drawLine(-0.50f, -0.70f, -0.20f, -0.34f, stroke)
+        stroke.color = alpha(Color.WHITE, a * 0.55f); c.drawLine(-0.90f, -0.685f, -0.70f, -0.73f, stroke)
+        shape(sportVent, carbon); shape(sportIntake, dark)
+        stroke.strokeWidth = 0.016f; stroke.color = alpha(0xFF4A515E.toInt(), a); c.drawLine(-0.84f, -0.25f, -0.50f, -0.215f, stroke); c.drawLine(-0.84f, -0.185f, -0.44f, -0.165f, stroke)
+        shape(sportLamp, dark)
+        stroke.strokeWidth = 0.030f; stroke.color = alpha(Color.WHITE, a); c.drawLine(-0.89f, -0.525f, -0.56f, -0.405f, stroke); c.drawLine(-0.80f, -0.49f, -0.79f, -0.425f, stroke)
+        fill.color = alpha(0xFFFFF6DC.toInt(), a); c.drawCircle(-0.69f, -0.415f, 0.030f, fill)
+    }
+    path.reset(); path.moveTo(-0.34f, -0.26f); path.lineTo(0.34f, -0.26f); path.lineTo(0.24f, -0.12f); path.lineTo(-0.24f, -0.12f); path.close(); shape(path, dark)
+    box(-1.03f, -0.115f, 1.03f, -0.065f, 0.02f, carbon)
+    both {
+        c.save(); c.translate(-0.73f, -0.46f); val gl = (0.55f + 0.04f * sin(t * 7)) * (1 + 1.8f * (1 - come)); c.scale(gl, gl * 0.8f)
+        fill.color = Color.WHITE; fill.shader = lamp; fill.alpha = (a * (150 + 70 * (1 - come))).toInt().coerceIn(0, 255); c.drawCircle(0f, 0f, 1f, fill); fill.shader = null; fill.alpha = 255; c.restore()
+    }
+}
+
+/** El coche llega de frente por la carretera, desde el horizonte. */
 private fun LyricStage.car(c: Canvas, since: Float, a: Float, ink: Int) {
     val t = clock; val top = H * 0.50f; val cx = W / 2
     path.reset(); path.moveTo(cx - W * 0.02f, top); path.lineTo(cx + W * 0.02f, top); path.lineTo(cx + W * 0.62f, H); path.lineTo(cx - W * 0.62f, H); path.close()
@@ -103,10 +152,11 @@ private fun LyricStage.car(c: Canvas, since: Float, a: Float, ink: Int) {
         }
     }
     val come = ease((since / 1500f).coerceIn(0f, 1f)); val near = 0.06f + 0.94f * come
-    val z = H * 0.245f * near * (1 + 0.035f * sin(t * 1.3f))
+    val z = H * (if (sportsCar) 0.35f else 0.245f) * near * (1 + 0.035f * sin(t * 1.3f))
     val x = cx + W * 0.05f * sin(t * 0.9f) * near; val y = top + (H * 0.985f - top) * near
     val bump = 0.010f * sin(t * 15) + 0.008f * sin(t * 23)
-    c.save(); c.translate(x, y); c.scale(z, z); c.rotate(0.9f * sin(t * 1.8f))
+    c.save(); c.translate(x, y); c.scale(z, z); c.rotate((if (sportsCar) 0.45f else 0.9f) * sin(t * 1.8f))
+    if (sportsCar) { sport(c, a, come, bump); c.restore(); return }
     fun box(l: Float, tp: Float, r: Float, b: Float, q: Float, color: Int) { fill.color = alpha(color, a); c.drawRoundRect(l, tp, r, b, q, q, fill) }
     val dark = 0xFF0D0F14.toInt(); val chrome = 0xFFD5DCE6.toInt()
     fill.color = alpha(Color.BLACK, a * 0.5f); c.drawOval(-1.15f, -0.09f, 1.15f, 0.07f, fill)
