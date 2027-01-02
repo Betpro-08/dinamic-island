@@ -42,7 +42,7 @@ object LyricThemes {
         LyricTheme.GUN to w("pistola pistolas revolver glock gatillo bala balas balazo balazos disparo disparos disparar dispara tiroteo " +
             "gun guns pistol bullet bullets trigger gunshot gunshots shoot shooting"),
         LyricTheme.CAR to w("coche coches carro carros auto autos volante acelero acelerador gasolina car cars driving highway " +
-            "ferrari lambo lamborghini porsche mercedes benz bmw audi bugatti maserati mustang"),
+            "ferrari lambo lamborghini porsche mercedes benz bmw audi bugatti maserati mustang bentley bentleys bently maybach royce mclaren corvette tesla cybertruck urus aventador huracan jeep lexus"),
         LyricTheme.HORSE to w("caballo caballos yegua yeguas potro potros jinete galope galopando cabalgar cabalgando " +
             "horse horses pony cowboy cowboys cowgirl gallop"),
         LyricTheme.WATCH to w("rolex rolly rollie daytona patek audemars cartier hublot"),

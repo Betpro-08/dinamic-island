@@ -83,6 +83,6 @@ class LyricPropsTest {
             "un Richard Mille" to LyricTheme.WATCH, "mi reloj" to LyricTheme.CLOCK, "another shot" to null, "I drive alone" to LyricTheme.CAR, "fumando solo" to LyricTheme.SMOKE,
             "un Don Julio" to LyricTheme.DRINK, "en julio" to null, "ven bebé" to null, "Black Label" to LyricTheme.DRINK, "un Moët" to LyricTheme.CHAMPAGNE, "qué frío el hielo" to LyricTheme.SNOW, "fuego lento" to LyricTheme.FIRE, "en la discoteca" to LyricTheme.DISCO,
             "I got rich" to LyricTheme.MONEY, "on the dancefloor" to LyricTheme.DISCO, "one more drink" to LyricTheme.DRINK, "taking shots" to LyricTheme.DRINK, "shots fired" to null, "pop champagne" to LyricTheme.CHAMPAGNE, "thank the Lord" to LyricTheme.HEAVEN,
-            "take a picture" to LyricTheme.PHOTO, "dance with the devil" to LyricTheme.MUSIC, "the devil inside" to LyricTheme.DEVIL, "gold chains" to LyricTheme.DIAMOND)) assertEquals(t, x, th(t))
+            "take a picture" to LyricTheme.PHOTO, "dance with the devil" to LyricTheme.MUSIC, "the devil inside" to LyricTheme.DEVIL, "gold chains" to LyricTheme.DIAMOND, "en el Bentley" to LyricTheme.CAR, "un Rolls Royce" to LyricTheme.CAR)) assertEquals(t, x, th(t))
     }
 }
