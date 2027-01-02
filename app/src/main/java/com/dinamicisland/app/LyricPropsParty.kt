@@ -100,46 +100,75 @@ internal fun LyricStage.discoBall(c: Canvas, a: Float) {
     for (k in 0 until 4) { val f = max(0f, sin(t * 1.7f + k * 1.6f)); unit(c, star, x + rad * (0.75f * r(k, 90) * 2 - 0.75f), y + rad * (1.3f * r(k, 91) - 0.75f), 13 * d * f, 0f, Color.WHITE, a * f) }
 }
 
-// ---------------------------------------------------------------- copa
+// ---------------------------------------------------------------- vaso de whisky
 
-private val bowl = Path().apply { moveTo(-0.50f, -1f); cubicTo(-0.74f, -0.55f, -0.70f, 0.20f, 0f, 0.24f); cubicTo(0.70f, 0.20f, 0.74f, -0.55f, 0.50f, -1f); close() }
-private val stem = Path().apply { moveTo(-0.055f, 0.20f); cubicTo(-0.025f, 0.36f, -0.022f, 0.70f, -0.04f, 0.84f); quadTo(-0.14f, 0.91f, -0.44f, 0.94f); lineTo(-0.44f, 0.98f); lineTo(0.44f, 0.98f); lineTo(0.44f, 0.94f); quadTo(0.14f, 0.91f, 0.04f, 0.84f); cubicTo(0.022f, 0.70f, 0.025f, 0.36f, 0.055f, 0.20f); close() }
-private val amber = LinearGradient(0f, -0.62f, 0f, 0.24f, intArrayOf(0xFFFFC052.toInt(), 0xFFF0892B.toInt(), 0xFFB4470F.toInt()), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+// En unidades: el vaso va de -0.64 a 0.64 de ancho y de -0.85 a 0.85 de alto
+private const val GW = 0.64f
+private val tumbler = Path().apply { moveTo(-GW, -0.80f); lineTo(-GW * 0.965f, 0.72f); quadTo(-GW * 0.95f, 0.83f, -GW * 0.80f, 0.845f); quadTo(0f, 0.89f, GW * 0.80f, 0.845f); quadTo(GW * 0.95f, 0.83f, GW * 0.965f, 0.72f); lineTo(GW, -0.80f); quadTo(0f, -0.86f, -GW, -0.80f); close() }
+private val inside = Path().apply { moveTo(-GW * 0.95f, -0.9f); lineTo(-GW * 0.925f, 0.44f); quadTo(-GW * 0.90f, 0.52f, -GW * 0.74f, 0.535f); quadTo(0f, 0.575f, GW * 0.74f, 0.535f); quadTo(GW * 0.90f, 0.52f, GW * 0.925f, 0.44f); lineTo(GW * 0.95f, -0.9f); close() }
+private val whisky = LinearGradient(-GW, 0f, GW, 0f, intArrayOf(0xFF6E2604.toInt(), 0xFFC4600F.toInt(), 0xFFF2A11F.toInt(), 0xFFFFC23A.toInt(), 0xFFE98A17.toInt(), 0xFFB5500B.toInt(), 0xFF662203.toInt()), floatArrayOf(0f, 0.13f, 0.34f, 0.52f, 0.70f, 0.88f, 1f), Shader.TileMode.CLAMP)
+private val depth = LinearGradient(0f, -0.25f, 0f, 0.56f, intArrayOf(0x66501A02, 0x00501A02, 0x00501A02, 0x8C4A1602.toInt()), floatArrayOf(0f, 0.22f, 0.65f, 1f), Shader.TileMode.CLAMP)
+private val base = LinearGradient(-GW, 0f, GW, 0f, intArrayOf(0xFF555C66.toInt(), 0xFFF2F5F8.toInt(), 0xFF7E8792.toInt(), 0xFFD9DFE6.toInt(), 0xFF9AA3AE.toInt(), 0xFFFFFFFF.toInt(), 0xFF6C7580.toInt(), 0xFFE6EAEF.toInt(), 0xFF4A515B.toInt()), floatArrayOf(0f, 0.08f, 0.20f, 0.36f, 0.52f, 0.68f, 0.80f, 0.92f, 1f), Shader.TileMode.CLAMP)
+private val wall = LinearGradient(-GW, 0f, GW, 0f, intArrayOf(0xB0FFFFFF.toInt(), 0x30FFFFFF, 0x12FFFFFF, 0x0AFFFFFF, 0x12FFFFFF, 0x38FFFFFF, 0xB0FFFFFF.toInt()), floatArrayOf(0f, 0.07f, 0.16f, 0.5f, 0.84f, 0.93f, 1f), Shader.TileMode.CLAMP)
+private val melted = Paint(Paint.ANTI_ALIAS_FLAG).apply { pathEffect = android.graphics.CornerPathEffect(0.075f) }
+
+// caras de un cubito visto en esquina: arriba, izquierda y derecha
+private fun side(vararg p: Float) = Path().apply { moveTo(p[0], p[1]); for (k in 2 until p.size step 2) lineTo(p[k], p[k + 1]); close() }
+private val iceAll = side(-0.05f, -0.29f, 0.28f, -0.15f, 0.25f, 0.16f, -0.02f, 0.30f, -0.28f, 0.14f, -0.27f, -0.15f)
+private val iceTop = side(-0.05f, -0.26f, 0.25f, -0.14f, 0.00f, 0.00f, -0.24f, -0.14f)
+private val iceLeft = side(-0.25f, -0.10f, -0.02f, 0.04f, -0.03f, 0.26f, -0.25f, 0.12f)
+private val iceRight = side(0.04f, 0.04f, 0.25f, -0.09f, 0.22f, 0.14f, 0.01f, 0.26f)
+
+private fun LyricStage.ice(c: Canvas, k: Int, warm: Boolean, a: Float) {
+    val t = clock
+    val x = floatArrayOf(-0.27f, 0.24f, -0.22f, 0.27f)[k] + 0.012f * sin(t * 1.3f + k * 2); val y = floatArrayOf(0.30f, 0.32f, -0.20f, -0.26f)[k] + 0.018f * sin(t * 1.6f + k * 1.7f)
+    c.save(); c.translate(x, y); c.rotate(floatArrayOf(8f, -14f, -20f, 26f)[k] + 3 * sin(t * 1.1f + k)); val z = floatArrayOf(1.02f, 0.94f, 0.92f, 1.06f)[k]; c.scale(z, z)
+    fun f(p: Path, color: Int, al: Float) { melted.color = alpha(color, a * al); c.drawPath(p, melted) }
+    if (warm) { f(iceAll, 0xFFFFCF6B.toInt(), 0.50f); f(iceTop, 0xFFFFF1C4.toInt(), 0.62f); f(iceLeft, 0xFFB9560C.toInt(), 0.38f); f(iceRight, 0xFFFFDF85.toInt(), 0.45f) }
+    else { f(iceAll, 0xFFCBD3DC.toInt(), 0.55f); f(iceTop, Color.WHITE, 0.72f); f(iceLeft, 0xFF7C8794.toInt(), 0.50f); f(iceRight, 0xFFF3E3CF.toInt(), 0.60f) }
+    // vetas y brillo por dentro
+    val pulse = 0.75f + 0.25f * sin(t * 1.4f + k * 2)
+    glow(c, 0.08f, 0.10f, 0.15f, 0.10f, if (warm) 0xFFFFE58F.toInt() else Color.WHITE, a * 0.75f * pulse); glow(c, -0.12f, 0.04f, 0.05f, 0.13f, if (warm) 0xFFFFF3CF.toInt() else Color.WHITE, a * 0.6f)
+    stroke.strokeWidth = 0.012f; stroke.color = alpha(Color.WHITE, a * (if (warm) 0.55f else 0.85f))
+    c.drawLine(-0.21f, -0.12f, -0.01f, 0.01f, stroke); c.drawLine(0.01f, 0.01f, 0.21f, -0.11f, stroke); c.drawLine(0f, 0.03f, -0.005f, 0.20f, stroke)
+    stroke.strokeWidth = 0.020f; c.drawLine(-0.17f, -0.17f, -0.07f, -0.215f, stroke)
+    c.restore()
+}
 
 internal fun LyricStage.drink(c: Canvas, a: Float, rim: Int) {
-    val t = clock; val z = H * 0.425f; val x = W * 0.84f; val y = H * 0.55f + (1 - ease(a)) * H * 1.1f
-    glow(c, x, y - z * 0.3f, z * 1.5f, z * 1.5f, 0xFFFFA94A.toInt(), a * 0.34f)
-    for (k in 0 until 15) {             // burbujas grandes desenfocadas de fondo
-        val v = (r(k, 92) + t * (0.05f + 0.05f * r(k, 93))) % 1.2f
-        glow(c, (r(k * 3, 94) * 0.95f + 0.02f * sin(t + k)) * W, (1.1f - v) * H, (5 + 12 * r(k, 95)) * d, (5 + 12 * r(k, 95)) * d, 0xFFFFC879.toInt(), a * 0.42f)
+    val t = clock; val z = H * 0.475f; val x = W * 0.835f; val y = H * 0.51f + (1 - ease(a)) * H * 1.1f
+    glow(c, x, y + z * 0.1f, z * 1.5f, z * 1.4f, 0xFFFFA030.toInt(), a * 0.38f)
+    for (k in 0 until 15) {             // luces de bar desenfocadas
+        val v = (r(k, 92) + t * (0.05f + 0.05f * r(k, 93))) % 1.2f; val q = (5 + 12 * r(k, 95)) * d
+        glow(c, (r(k * 3, 94) * 0.95f + 0.02f * sin(t + k)) * W, (1.1f - v) * H, q, q, 0xFFFFC879.toInt(), a * 0.42f)
     }
-    val tilt = 3.5f * sin(t * 1.5f) - 1
-    c.save(); c.translate(x, y); c.scale(z, z); c.rotate(tilt, 0f, 0.98f)
-    fill.color = alpha(Color.WHITE, a * 0.10f); c.drawPath(bowl, fill)
-    c.save(); c.clipPath(bowl)
-    // el líquido se queda horizontal aunque la copa se mueva
-    fun level(px: Float) = -0.60f - px * 0.16f * sin(t * 1.5f + 0.5f) + 0.012f * sin(px * 9 + t * 5)
-    path.reset(); path.moveTo(-0.8f, 0.3f); for (q in 0..16) { val px = -0.8f + 0.1f * q; path.lineTo(px, level(px)) }; path.lineTo(0.8f, 0.3f); path.close()
-    shaded(c, path, amber, a * 0.93f)
-    for (k in 0 until 4) {              // hielos
-        val px = floatArrayOf(-0.30f, 0.24f, -0.05f, 0.34f)[k] + 0.02f * sin(t * 1.5f + k); val py = floatArrayOf(-0.48f, -0.52f, -0.20f, -0.14f)[k] + 0.025f * sin(t * 1.9f + k * 2)
-        val q = 0.17f
-        c.save(); c.translate(px, py); c.rotate(floatArrayOf(-18f, 24f, 40f, -8f)[k] + 6 * sin(t * 1.2f + k))
-        fill.color = alpha(0xFFFFF4E0.toInt(), a * 0.42f); c.drawRoundRect(-q, -q, q, q, 0.05f, 0.05f, fill)
-        fill.color = alpha(Color.WHITE, a * 0.34f); c.drawRoundRect(-q * 0.78f, -q * 0.78f, q * 0.25f, q * 0.10f, 0.04f, 0.04f, fill)
-        stroke.strokeWidth = 0.014f; stroke.color = alpha(Color.WHITE, a * 0.75f); c.drawRoundRect(-q, -q, q, q, 0.05f, 0.05f, stroke); c.restore()
-    }
-    for (k in 0 until 14) { val v = (r(k, 96) + t * (0.25f + 0.2f * r(k, 97))) % 1f; fill.color = alpha(Color.WHITE, a * 0.6f * (1 - v * 0.5f)); c.drawCircle((r(k, 98) - 0.5f) * 0.95f, 0.18f - v * 0.74f, 0.011f + 0.010f * r(k, 99), fill) }
-    stroke.strokeWidth = 0.02f; stroke.color = alpha(0xFFFFE2A8.toInt(), a * 0.9f); path.reset(); for (q in 0..16) { val px = -0.8f + 0.1f * q; if (q == 0) path.moveTo(px, level(px)) else path.lineTo(px, level(px)) }; c.drawPath(path, stroke)
+    val tilt = 2.6f * sin(t * 1.5f)
+    c.save(); c.translate(x, y); c.scale(z, z); c.rotate(tilt, 0f, 0.85f)
+    fill.color = alpha(mix(rim, Color.BLACK, 0.2f), a * 0.10f); c.drawPath(tumbler, fill)
+    // base maciza, con los reflejos del cristal
+    c.save(); c.clipPath(tumbler); path.reset(); path.addRect(-0.7f, 0.42f, 0.7f, 0.95f, Path.Direction.CW); shaded(c, path, base, a * 0.88f)
+    fill.color = alpha(0xFF2A2F37.toInt(), a * 0.35f); c.drawOval(-0.52f, 0.72f, 0.52f, 0.92f, fill)
+    glow(c, 0f, 0.66f, 0.30f, 0.07f, 0xFFFFD08A.toInt(), a * 0.75f); glow(c, -0.34f, 0.72f, 0.05f, 0.10f, Color.WHITE, a * 0.9f); glow(c, 0.40f, 0.70f, 0.06f, 0.11f, Color.WHITE, a * 0.9f); c.restore()
+    c.save(); c.clipPath(inside)
+    // el líquido se queda horizontal aunque el vaso se mueva
+    fun level(px: Float) = -0.19f - px * 0.085f * sin(t * 1.5f - 0.35f) + 0.006f * sin(px * 11 + t * 4)
+    fun surface(up: Boolean) { path.reset(); path.moveTo(-0.7f, if (up) -1f else 0.7f); for (q in 0..14) { val px = -0.7f + 0.1f * q; path.lineTo(px, level(px)) }; path.lineTo(0.7f, if (up) -1f else 0.7f); path.close() }
+    c.save(); surface(true); c.clipPath(path); ice(c, 2, false, a); ice(c, 3, false, a); c.restore()
+    surface(false); shaded(c, path, whisky, a * 0.96f); surface(false); shaded(c, path, depth, a)
+    c.save(); surface(false); c.clipPath(path)
+    for (k in 0 until 5) glow(c, -0.42f + 0.21f * k + 0.03f * sin(t * 0.9f + k), 0.16f + 0.16f * sin(t * 0.7f + k * 2.3f), 0.07f + 0.05f * r(k, 96), 0.22f, 0xFFFFE071.toInt(), a * 0.42f)
+    for (k in 0 until 4) ice(c, k, true, a)
     c.restore()
-    fill.color = alpha(rim, a * 0.28f); c.drawPath(stem, fill)
-    stroke.strokeWidth = 0.022f; stroke.color = alpha(rim, a * 0.80f); c.drawPath(bowl, stroke); stroke.strokeWidth = 0.012f; c.drawPath(stem, stroke)
-    stroke.strokeWidth = 0.055f; stroke.color = alpha(Color.WHITE, a * 0.50f); c.drawArc(-0.55f, -0.85f, 0.55f, 0.16f, 150f, 52f, false, stroke)
-    // rodaja de limón en el borde
-    c.save(); c.translate(0.47f, -0.98f); c.rotate(14f)
-    fill.color = alpha(0xFFF2C21B.toInt(), a); c.drawCircle(0f, 0f, 0.25f, fill); fill.color = alpha(0xFFFFF6CF.toInt(), a); c.drawCircle(0f, 0f, 0.215f, fill)
-    fill.color = alpha(0xFFFFDE55.toInt(), a); for (k in 0 until 8) c.drawArc(-0.19f, -0.19f, 0.19f, 0.19f, k * 45f + 4, 37f, true, fill)
-    c.restore(); c.restore()
+    // borde del líquido contra el cristal
+    path.reset(); for (q in 0..14) { val px = -0.7f + 0.1f * q; if (q == 0) path.moveTo(px, level(px)) else path.lineTo(px, level(px)) }
+    stroke.strokeWidth = 0.034f; stroke.color = alpha(0xFF7A2E06.toInt(), a * 0.75f); c.drawPath(path, stroke); c.translate(0f, 0.022f); stroke.strokeWidth = 0.010f; stroke.color = alpha(0xFFFFD987.toInt(), a * 0.9f); c.drawPath(path, stroke)
+    c.restore()
+    // paredes de cristal, boca y reflejos
+    shaded(c, tumbler, wall, a)
+    stroke.strokeWidth = 0.016f; stroke.color = alpha(rim, a * 0.70f); c.drawPath(tumbler, stroke)
+    fill.color = alpha(rim, a * 0.10f); c.drawOval(-GW, -0.865f, GW, -0.745f, fill); stroke.strokeWidth = 0.022f; stroke.color = alpha(rim, a * 0.85f); c.drawOval(-GW, -0.865f, GW, -0.745f, stroke)
+    stroke.strokeWidth = 0.030f; stroke.color = alpha(Color.WHITE, a * 0.50f); c.drawLine(-0.54f, -0.64f, -0.525f, 0.30f, stroke); stroke.strokeWidth = 0.014f; c.drawLine(0.545f, -0.66f, 0.53f, 0.10f, stroke)
+    c.restore()
 }
 
 // ---------------------------------------------------------------- champán
@@ -149,6 +178,7 @@ private val bottle = Path().apply {
     cubicTo(0.115f, -0.30f, 0.30f, -0.24f, 0.30f, 0.06f); lineTo(0.30f, 1f); quadTo(0f, 1.06f, -0.30f, 1f); close()
 }
 private val foil = Path().apply { moveTo(-0.118f, -0.50f); lineTo(-0.108f, -0.96f); lineTo(0.108f, -0.96f); lineTo(0.118f, -0.50f); quadTo(0.05f, -0.42f, 0f, -0.48f); quadTo(-0.05f, -0.42f, -0.118f, -0.50f); close() }
+private val stem = Path().apply { moveTo(-0.055f, 0.20f); cubicTo(-0.025f, 0.36f, -0.022f, 0.70f, -0.04f, 0.84f); quadTo(-0.14f, 0.91f, -0.44f, 0.94f); lineTo(-0.44f, 0.98f); lineTo(0.44f, 0.98f); lineTo(0.44f, 0.94f); quadTo(0.14f, 0.91f, 0.04f, 0.84f); cubicTo(0.022f, 0.70f, 0.025f, 0.36f, 0.055f, 0.20f); close() }
 private val flute = Path().apply { moveTo(-0.235f, -1f); cubicTo(-0.30f, -0.55f, -0.24f, 0.10f, 0f, 0.22f); cubicTo(0.24f, 0.10f, 0.30f, -0.55f, 0.235f, -1f); close() }
 private val green = LinearGradient(-0.3f, 0f, 0.3f, 0f, intArrayOf(0xFF07301F.toInt(), 0xFF1F7A4E.toInt(), 0xFF0D4630.toInt(), 0xFF052217.toInt()), floatArrayOf(0f, 0.28f, 0.6f, 1f), Shader.TileMode.CLAMP)
 private val goldLeaf = LinearGradient(-0.3f, 0f, 0.3f, 0f, intArrayOf(0xFF9A6C17.toInt(), 0xFFFFE9A3.toInt(), 0xFFE0B040.toInt(), 0xFF8A5E12.toInt()), floatArrayOf(0f, 0.3f, 0.6f, 1f), Shader.TileMode.CLAMP)

@@ -49,15 +49,15 @@ object LyricThemes {
         LyricTheme.SMOKE to w("cigarro cigarros cigarrillo cigarrillos tabaco nicotina cenicero fumar fumo fumas fuma fumando humo porro porros " +
             "vape cigarette cigarettes cigar cigars tobacco smoke smoking blunt"),
         LyricTheme.MONEY to w("dinero plata billete billetes chavos efectivo dolar dolares euros pesos ticket tickets millonario millonaria " +
-            "money cash dollar dollars racks"),
-        LyricTheme.DISCO to w("disco discos discoteca discotecas antro perrear perreo perreando perrea vip club rave nightclub"),
+            "money cash dollar dollars racks rich bucks bills bankroll wealthy millionaire millionaires billionaire"),
+        LyricTheme.DISCO to w("disco discos discoteca discotecas antro perrear perreo perreando perrea vip club clubs clubbing rave nightclub nightlife dancefloor discotheque"),
         LyricTheme.DRINK to w("alcohol botella botellas trago tragos copa copas beber bebo bebiendo bebida bebidas borracho borracha borrachos emborracharme vino ron tequila vodka whisky whiskey ginebra brandy mezcal coñac cerveza cervezas cubata cubatas chupito chupitos " +
-            "liquor wine rum gin beer drunk bottle bottles hennessy henny buchanan buchanans bacardi smirnoff absolut jagermeister jager hibiki macallan chivas beefeater casamigos ballantines larios"),
-        LyricTheme.CHAMPAGNE to w("champan champaña champagne cava prosecco moet chandon perignon clicquot bollinger"),
-        LyricTheme.HEAVEN to w("dios jesus jesucristo cristo amen bendicion bendiciones bendecido bendecida rezar rezo rezando oracion god bless blessed blessing pray praying prayer heaven"),
-        LyricTheme.PHOTO to w("foto fotos fotografia camara camaras flash selfie selfies video videos photo photos picture pictures camera cameras paparazzi"),
-        LyricTheme.DEVIL to w("diablo diablos diabla diablas diablita diablito demonio demonios satanas infierno devil devils demon demons hell"),
-        LyricTheme.DIAMOND to w("diamante diamantes joya joyas joyeria cadena cadenas oro diamond diamonds jewelry gold"),
+            "drink drinks drinking drank liquor booze wine rum gin beer beers cocktail cocktails martini margarita mojito cognac bourbon drunk drunken tipsy hangover bottle bottles hennessy henny buchanan buchanans bacardi smirnoff absolut jagermeister jager hibiki macallan chivas beefeater casamigos ballantines larios"),
+        LyricTheme.CHAMPAGNE to w("champan champaña champagne bubbly cava prosecco moet chandon perignon clicquot bollinger"),
+        LyricTheme.HEAVEN to w("dios jesus jesucristo cristo amen bendicion bendiciones bendecido bendecida rezar rezo rezando oracion god gods lord bless blessed blessing blessings pray prayed praying prayer prayers heaven heavens heavenly holy hallelujah church angel angels"),
+        LyricTheme.PHOTO to w("foto fotos fotografia camara camaras flash selfie selfies video videos photo photos photograph photographs picture pictures pic pics polaroid snapshot kodak camera cameras paparazzi"),
+        LyricTheme.DEVIL to w("diablo diablos diabla diablas diablita diablito demonio demonios satanas infierno devil devils demon demons hell satan lucifer"),
+        LyricTheme.DIAMOND to w("diamante diamantes joya joyas joyeria cadena cadenas oro diamond diamonds jewel jewels jewelry jewellery necklace chain chains bling gold golden"),
     )
     /** Palabras con varios sentidos: solo cuentan si justo antes va una de estas. */
     private val after = mapOf(
@@ -76,6 +76,9 @@ object LyricThemes {
         "range" to (w("un el la the") to LyricTheme.CAR),
         "mille" to (w("richard") to LyricTheme.WATCH),
         "ap" to (w("un el mi my the") to LyricTheme.WATCH),
+        // «shot» es tiro o trago: solo cuenta como trago si va claro
+        "shots" to (w("unos some more tequila take taking doing") to LyricTheme.DRINK),
+        "shot" to (w("un otro tequila") to LyricTheme.DRINK),
         "julio" to (w("don") to LyricTheme.DRINK),
         "label" to (w("black blue red") to LyricTheme.DRINK),
         "goose" to (w("grey") to LyricTheme.DRINK),
