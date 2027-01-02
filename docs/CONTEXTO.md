@@ -10,7 +10,7 @@ Este documento es el traspaso de la conversación en la que se hizo la app. Expl
 
 - Repositorio: https://github.com/Betpro-08/dinamic-island (público, rama `main`).
 - Paquete (applicationId): `com.dinamicisland.app`.
-- Versión actual: **2.32** (versionCode **43**).
+- Versión actual: **2.33** (versionCode **44**).
 - El usuario habla español: toda la interfaz y los mensajes van en español.
 
 ### Lo que hace hoy
@@ -421,3 +421,7 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 - Las banderas (`drawable-nodpi/flag_*.webp`) salen de flag-icons, licencia MIT: `docs/LICENCIA-banderas.txt`.
 - Cintas se quitó del todo a petición del usuario: tapaba el fondo y los dibujos. Quedan 14 formas.
 - El coche es un deportivo amarillo que llega de frente. El usuario lo eligió frente a un 4x4, que está en el historial de la rama `dibujos-letra`.
+
+## 2.33 — Corazones rojos
+
+- «cora» también saca corazones. Los corazones, enteros y rotos, son siempre rojos y no del color de la portada.

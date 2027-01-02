@@ -40,6 +40,13 @@ class LyricPropsTest {
         }
     }
 
+    @Test fun redHearts() {
+        for ((k, sc) in listOf(Scene.GLOW, Scene.DOTS, Scene.POSTER, Scene.NEON).withIndex()) {
+            val v = stage(if (k == 3) "Me lo has roto" else "Dame tu cora", sc, if (k == 2) 0xFFC0303A.toInt() else 0xFF3A6FE0.toInt())
+            v.run(0, 2600); assertEquals(if (k == 3) LyricTheme.BROKEN else LyricTheme.LOVE, v.current()!!.line!!.theme); shot(v, "corazon_$k")
+        }
+    }
+
     @Test fun flags() {
         val names = mapOf("pr" to "PR", "es" to "España", "co" to "Colombia", "mx" to "México", "ar" to "Argentina", "do" to "Dominicana", "cu" to "Cuba", "ve" to "Venezuela", "us" to "USA", "cl" to "Chile", "pe" to "Perú", "ec" to "Ecuador", "uy" to "Uruguay",
             "pa" to "Panamá", "cr" to "Costa Rica", "br" to "Brasil", "it" to "Italia", "fr" to "Francia", "pt" to "Portugal", "de" to "Alemania", "en" to "Inglaterra", "jp" to "Japón", "ma" to "Marruecos", "jm" to "Jamaica", "kr" to "Corea")

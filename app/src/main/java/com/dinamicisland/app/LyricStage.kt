@@ -469,11 +469,12 @@ class LyricStage(ctx: Context) : View(ctx) {
             (if (same(i + 1)) 1f else ((s.end - pos) / 450f).coerceIn(0f, 1f))
         if (a <= 0f) return
         val ink = if (s.scene == Scene.DOTS) strong else hi
+        val red = if (s.scene == Scene.DOTS) 0xFFD81F3A.toInt() else 0xFFFF3348.toInt()
         val t = clock
         when (th) {
             LyricTheme.LOVE -> for (k in 0 until 13) {
                 val y = 1.1f - (r(k, 21) + t * (0.09f + 0.10f * r(k, 22))) % 1.2f
-                unit(c, heart, (r(k, 23) + 0.03f * sin(t * 1.4f + k)) * W, y * H, (7 + 11 * r(k, 24)) * d, 14 * sin(t + k), ink, a * (0.45f + 0.5f * r(k, 25)))
+                unit(c, heart, (r(k, 23) + 0.03f * sin(t * 1.4f + k)) * W, y * H, (7 + 11 * r(k, 24)) * d, 14 * sin(t + k), red, a * (0.65f + 0.35f * r(k, 25)))
             }
             LyricTheme.TEARS -> for (k in 0 until 14) {
                 val y = (r(k, 21) + t * (0.16f + 0.16f * r(k, 22))) % 1.2f - 0.1f
@@ -534,8 +535,8 @@ class LyricStage(ctx: Context) : View(ctx) {
                 val split = ease(((u - 0.35f) / 0.4f).coerceIn(0f, 1f))        // entero, se parte y cae
                 val x = ((k + 0.2f + 0.6f * r(k, 23)) / 8) * W; val y = (0.08f + 0.62f * r(k, 24)) * H + split * split * 26 * d
                 val z = (9 + 9 * r(k, 25)) * d; val al = a * (u / 0.12f).coerceIn(0f, 1f) * ((1 - u) / 0.22f).coerceIn(0f, 1f) * 0.85f
-                unit(c, heartL, x - split * z * 0.55f, y, z, -20 * split, ink, al)
-                unit(c, heartR, x + split * z * 0.55f, y, z, 20 * split, ink, al)
+                unit(c, heartL, x - split * z * 0.55f, y, z, -20 * split, red, al)
+                unit(c, heartR, x + split * z * 0.55f, y, z, 20 * split, red, al)
             }
             LyricTheme.FLOWERS -> {
                 val pink = if (s.scene == Scene.DOTS) 0xFFD6457A.toInt() else 0xFFFF9DBF.toInt()

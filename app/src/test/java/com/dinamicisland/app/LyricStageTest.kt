@@ -137,7 +137,7 @@ class LyricStageTest {
     }
 
     @Test fun wordsHaveMeaning() {
-        assertEquals(LyricTheme.LOVE, LyricThemes.of("¡Corazón,")); assertEquals(LyricTheme.LOVE, LyricThemes.of("heart's"))
+        assertEquals(LyricTheme.LOVE, LyricThemes.of("¡Corazón,")); assertEquals(LyricTheme.LOVE, LyricThemes.of("heart's")); assertEquals(LyricTheme.LOVE, LyricThemes.of("cora,"))
         assertEquals(LyricTheme.RAIN, LyricThemes.of("Lluvia")); assertNull(LyricThemes.of("mesa"))
         fun es(t: String) = StagePlan.build(LrcParser.parse("[00:01.00]de la que no me\n[00:05.00]$t"), 9000, 1).last { it.line != null }.line!!.theme
         assertEquals(LyricTheme.LOVE, es("Yo te quiero a ti")); assertNull(es("Quiero irme de aquí"))

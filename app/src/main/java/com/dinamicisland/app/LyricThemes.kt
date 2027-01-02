@@ -9,7 +9,7 @@ object LyricThemes {
     private fun w(s: String) = s.split(" ").toHashSet()
 
     private val words = mapOf(
-        LyricTheme.LOVE to w("amor amores amo ama amas amar amarte amaba amada amado amante quererte querer corazon corazones beso besos besar besarte besame enamorado enamorada enamore cariño labios abrazo abrazame " +
+        LyricTheme.LOVE to w("amor amores amo ama amas amar amarte amaba amada amado amante quererte querer cora corazon corazones beso besos besar besarte besame enamorado enamorada enamore cariño labios abrazo abrazame " +
             "love loved loves lover lovers loving lovin heart hearts kiss kissed kisses kissing lips darling sweetheart valentine romance"),
         LyricTheme.TEARS to w("llorar lloro llora lloras llorando llore llorado llanto lagrima lagrimas triste tristeza pena penas dolor duele dolia " +
             "cry cried cries crying cryin tear tears sad sadness sorrow weep weeping hurt hurts pain"),
