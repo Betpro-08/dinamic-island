@@ -604,7 +604,8 @@ class LyricStage(ctx: Context) : View(ctx) {
                 }
                 fill.color = alpha(ink, a * 0.8f); c.drawCircle(x, y, 4 * d, fill)
             }
-            LyricTheme.GUN, LyricTheme.CAR, LyricTheme.HORSE, LyricTheme.WATCH, LyricTheme.SMOKE, LyricTheme.FLAG -> props(c, th, s, a, ink)
+            LyricTheme.GUN, LyricTheme.CAR, LyricTheme.HORSE, LyricTheme.WATCH, LyricTheme.SMOKE, LyricTheme.FLAG,
+            LyricTheme.MONEY, LyricTheme.DISCO, LyricTheme.DRINK, LyricTheme.CHAMPAGNE, LyricTheme.HEAVEN, LyricTheme.PHOTO, LyricTheme.DEVIL, LyricTheme.DIAMOND -> props(c, th, s, a, ink)
             LyricTheme.PARTY -> {
                 for (k in 0 until 3) {
                     c.save(); c.translate(W * (0.15f + 0.35f * k), -4 * d); c.rotate(26 * sin(t * (0.9f + 0.2f * k) + k * 2))

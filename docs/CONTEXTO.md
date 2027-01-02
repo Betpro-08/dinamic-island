@@ -425,3 +425,11 @@ Añadir a dinamic island una entrada pública, por ejemplo un `BroadcastReceiver
 ## 2.33 — Corazones rojos
 
 - «cora» también saca corazones. Los corazones, enteros y rotos, son siempre rojos y no del color de la portada.
+
+## Pendiente de aprobar (sería la 2.34) — Ocho dibujos de fiesta
+
+Rama `dibujos-fiesta`. Salen de contar las palabras de 52 canciones de una playlist del usuario.
+
+- Dinero, bola de discoteca, copa (alcohol y marcas), champán (botella y copa), luz del cielo, cámara, diablo y diamantes. Están en `LyricPropsParty.kt`, dibujados en código: sin fotos ni logos.
+- Una frase con «botella» y «champán» saca el champán. «bebe» no está en la lista porque sin tilde es igual que «bebé».
+- «hielo» sigue siendo nieve; «infierno» pasa del fuego al diablo y «discoteca» de la música a la bola.

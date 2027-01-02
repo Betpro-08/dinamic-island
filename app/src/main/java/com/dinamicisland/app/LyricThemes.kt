@@ -3,7 +3,7 @@ package com.dinamicisland.app
 import java.text.Normalizer
 
 /** De qué habla una frase, según sus palabras. Es una lista en español e inglés: sin internet y sin IA. */
-enum class LyricTheme { LOVE, TEARS, RAIN, NIGHT, FIRE, SUN, SEA, SNOW, MUSIC, BROKEN, FLOWERS, WIND, CITY, CLOCK, PARTY, GUN, CAR, HORSE, WATCH, SMOKE, FLAG }
+enum class LyricTheme { LOVE, TEARS, RAIN, NIGHT, FIRE, SUN, SEA, SNOW, MUSIC, BROKEN, FLOWERS, WIND, CITY, CLOCK, PARTY, GUN, CAR, HORSE, WATCH, SMOKE, FLAG, MONEY, DISCO, DRINK, CHAMPAGNE, HEAVEN, PHOTO, DEVIL, DIAMOND }
 
 object LyricThemes {
     private fun w(s: String) = s.split(" ").toHashSet()
@@ -17,15 +17,15 @@ object LyricThemes {
             "rain rains raining rainy storm storms thunder lightning umbrella"),
         LyricTheme.NIGHT to w("noche noches luna estrella estrellas medianoche madrugada anochece oscuridad cielo dormir sueño sueños soñar soñando soñe " +
             "night nights tonight midnight moon moonlight star stars starlight dark darkness sky dream dreams dreaming sleep"),
-        LyricTheme.FIRE to w("fuego arde arder ardiendo quema quemar quemando quemas incendio ceniza cenizas infierno chispa candela " +
-            "fire fires burn burns burning burned flame flames ashes hell spark sparks"),
+        LyricTheme.FIRE to w("fuego arde arder ardiendo quema quemar quemando quemas incendio ceniza cenizas chispa candela " +
+            "fire fires burn burns burning burned flame flames ashes spark sparks"),
         LyricTheme.SUN to w("sol verano amanecer amanece luz calor brilla brillar brillas " +
             "sun sunshine sunlight sunny summer morning sunrise daylight shine shining bright light lights"),
         LyricTheme.SEA to w("mar mares oceano ola olas playa playas arena barco marea nadar costa orilla rio " +
             "ocean oceans wave waves beach sand shore river sail sailing swim tide"),
         LyricTheme.SNOW to w("nieve nevar invierno frio fria hielo helado congelado navidad " +
             "snow snowing winter cold ice icy freeze freezing frozen christmas"),
-        LyricTheme.MUSIC to w("bailar baila bailo bailas bailando baile cancion canciones cantar canta canto musica ritmo guitarra discoteca " +
+        LyricTheme.MUSIC to w("bailar baila bailo bailas bailando baile cancion canciones cantar canta canto musica ritmo guitarra " +
             "dance dances dancing dancin danced song songs sing singing sang music rhythm beat guitar melody"),
         LyricTheme.BROKEN to w("roto rota rotos rompe rompes rompio romper rompiste adios olvidar olvidarte olvido olvide olvidaste " +
             "broken break breaks breaking breakup goodbye bye"),
@@ -48,6 +48,16 @@ object LyricThemes {
         LyricTheme.WATCH to w("rolex rolly rollie daytona patek audemars cartier hublot"),
         LyricTheme.SMOKE to w("cigarro cigarros cigarrillo cigarrillos tabaco nicotina cenicero fumar fumo fumas fuma fumando humo porro porros " +
             "vape cigarette cigarettes cigar cigars tobacco smoke smoking blunt"),
+        LyricTheme.MONEY to w("dinero plata billete billetes chavos efectivo dolar dolares euros pesos ticket tickets millonario millonaria " +
+            "money cash dollar dollars racks"),
+        LyricTheme.DISCO to w("disco discos discoteca discotecas antro perrear perreo perreando perrea vip club rave nightclub"),
+        LyricTheme.DRINK to w("alcohol botella botellas trago tragos copa copas beber bebo bebiendo bebida bebidas borracho borracha borrachos emborracharme vino ron tequila vodka whisky whiskey ginebra brandy mezcal coñac cerveza cervezas cubata cubatas chupito chupitos " +
+            "liquor wine rum gin beer drunk bottle bottles hennessy henny buchanan buchanans bacardi smirnoff absolut jagermeister jager hibiki macallan chivas beefeater casamigos ballantines larios"),
+        LyricTheme.CHAMPAGNE to w("champan champaña champagne cava prosecco moet chandon perignon clicquot bollinger"),
+        LyricTheme.HEAVEN to w("dios jesus jesucristo cristo amen bendicion bendiciones bendecido bendecida rezar rezo rezando oracion god bless blessed blessing pray praying prayer heaven"),
+        LyricTheme.PHOTO to w("foto fotos fotografia camara camaras flash selfie selfies video videos photo photos picture pictures camera cameras paparazzi"),
+        LyricTheme.DEVIL to w("diablo diablos diabla diablas diablita diablito demonio demonios satanas infierno devil devils demon demons hell"),
+        LyricTheme.DIAMOND to w("diamante diamantes joya joyas joyeria cadena cadenas oro diamond diamonds jewelry gold"),
     )
     /** Palabras con varios sentidos: solo cuentan si justo antes va una de estas. */
     private val after = mapOf(
@@ -66,6 +76,10 @@ object LyricThemes {
         "range" to (w("un el la the") to LyricTheme.CAR),
         "mille" to (w("richard") to LyricTheme.WATCH),
         "ap" to (w("un el mi my the") to LyricTheme.WATCH),
+        "julio" to (w("don") to LyricTheme.DRINK),
+        "label" to (w("black blue red") to LyricTheme.DRINK),
+        "goose" to (w("grey") to LyricTheme.DRINK),
+        "daniels" to (w("jack") to LyricTheme.DRINK),
         "puro" to (w("un") to LyricTheme.SMOKE),
         "seas" to (w("the seven high") to LyricTheme.SEA),
     )
@@ -143,7 +157,7 @@ object StagePlan {
             val sc = if (only == null && dur / words.size < FAST && !scene.whole) whole[out.size % whole.size] else scene
             // si no se ve la frase entera, lo muy seguido va junto para que dé tiempo a leerlo
             val g = if (sc.whole) words.indices.map { listOf(it) } else groups(words, starts, if (l.real) 200L else 450L)
-            out.add(Segment(l.timeMs, stop, sc, StageLine(g.map { q -> q.joinToString(" ") { words[it] } }, LongArray(g.size) { starts[g[it][0]] }, stop, themes.getOrNull(at), if (at < 0) 0 else starts[at], BooleanArray(g.size) { q -> g[q].any { keys[it] } },
+            out.add(Segment(l.timeMs, stop, sc, StageLine(g.map { q -> q.joinToString(" ") { words[it] } }, LongArray(g.size) { starts[g[it][0]] }, stop, if (themes.getOrNull(at) == LyricTheme.DRINK && LyricTheme.CHAMPAGNE in themes) LyricTheme.CHAMPAGNE else themes.getOrNull(at), if (at < 0) 0 else starts[at], BooleanArray(g.size) { q -> g[q].any { keys[it] } },
                 Array(g.size) { q -> g[q].firstNotNullOfOrNull { LyricFlags.of(words[it], words.getOrNull(it - 1), words.getOrNull(it + 1)) } })))
             if (long) { vinyl(stop, end); left = 0 }
         }

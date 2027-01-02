@@ -23,12 +23,21 @@ import kotlin.math.sin
 
 /** Efectos con dibujo propio: pistola, coche, caballo, reloj de oro, cigarro y banderas. */
 internal fun LyricStage.props(c: Canvas, th: LyricTheme, s: Segment, a: Float, ink: Int) {
+    val rim = if (s.scene == Scene.DOTS) 0xFF7C5A4A.toInt() else Color.WHITE       // el cristal blanco no se ve sobre fondo claro
     when (th) {
         LyricTheme.GUN -> { gun(c, W * 0.14f, H * 0.80f, 1f, 0f, a, ink); gun(c, W * 0.86f, H * 0.17f, -1f, 0.5f, a, ink) }
         LyricTheme.CAR -> car(c, (pos - (s.line?.themeAt ?: pos)).toFloat(), a, ink)
         LyricTheme.HORSE -> horses(c, a, ink)
         LyricTheme.WATCH -> watch(c, a)
         LyricTheme.SMOKE -> smoke(c, a, ink)
+        LyricTheme.MONEY -> money(c, a)
+        LyricTheme.DISCO -> discoBall(c, a)
+        LyricTheme.DRINK -> drink(c, a, rim)
+        LyricTheme.CHAMPAGNE -> champagne(c, a, rim)
+        LyricTheme.HEAVEN -> heaven(c, a)
+        LyricTheme.PHOTO -> photo(c, a, ink)
+        LyricTheme.DEVIL -> devil(c, a)
+        LyricTheme.DIAMOND -> diamonds(c, a)
         else -> flag(c, s, a)
     }
 }

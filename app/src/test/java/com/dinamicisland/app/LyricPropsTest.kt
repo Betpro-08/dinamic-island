@@ -40,6 +40,22 @@ class LyricPropsTest {
         }
     }
 
+    @Test fun partyDrawings() {
+        val p = listOf("Cuenta mi dinero" to LyricTheme.MONEY, "Luces en la disco" to LyricTheme.DISCO, "Ponme una copa" to LyricTheme.DRINK, "Saca el champán" to LyricTheme.CHAMPAGNE, "Gracias a Dios" to LyricTheme.HEAVEN,
+            "Hazme una foto" to LyricTheme.PHOTO, "Eres una diabla" to LyricTheme.DEVIL, "Cuatro diamantes" to LyricTheme.DIAMOND)
+        val sc = listOf(Scene.SPOT, Scene.LIQUID, Scene.DOTS, Scene.POSTER, Scene.NEON, Scene.HORIZON)
+        for ((k, x) in p.withIndex()) for (q in 0..1) {
+            val v = stage(x.first, if (q == 0) Scene.GLOW else sc[k % 6], if (q == 0) 0xFF3A6FE0.toInt() else 0xFFB0484E.toInt())
+            v.run(0, 2500); val s = v.current()!!; assertEquals(x.second, s.line!!.theme); shot(v, "fiesta_${k}_$q")
+            if (q == 0) {               // el dibujo solo, sin letra
+                val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); b.eraseColor(0xFF171B26.toInt()); v.props(Canvas(b), x.second, s, 1f, 0xFFBFD0F7.toInt())
+                File(out, "suelto_$k.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        }
+    }
+
+    @Test fun bottleOfChampagne() { val v = stage("Abre la botella de champán", Scene.GLOW); v.run(0, 2500); assertEquals(LyricTheme.CHAMPAGNE, v.current()!!.line!!.theme) }
+
     @Test fun redHearts() {
         for ((k, sc) in listOf(Scene.GLOW, Scene.DOTS, Scene.POSTER, Scene.NEON).withIndex()) {
             val v = stage(if (k == 3) "Me lo has roto" else "Dame tu cora", sc, if (k == 2) 0xFFC0303A.toInt() else 0xFF3A6FE0.toInt())
@@ -64,6 +80,7 @@ class LyricPropsTest {
             "ella usa tacones" to null, "el puerto viejo" to null, "qué comida rica" to null, "viva España" to "es", "mi mexicana" to "mx", "mi china" to null, "cuban link" to null)) assertEquals(t, c, f(t))
         fun th(t: String): LyricTheme? { val w = t.split(" "); return w.indices.firstNotNullOfOrNull { LyricThemes.of(w[it], w.getOrNull(it - 1), w.getOrNull(it + 1)) } }
         for ((t, x) in listOf("Costa Rica" to LyricTheme.FLAG, "por la costa" to LyricTheme.SEA, "pegó un tiro" to LyricTheme.GUN, "me tiro al suelo" to null, "se arma la grande" to null, "el arma" to LyricTheme.GUN,
-            "un Richard Mille" to LyricTheme.WATCH, "mi reloj" to LyricTheme.CLOCK, "another shot" to null, "I drive alone" to LyricTheme.CAR, "fumando solo" to LyricTheme.SMOKE)) assertEquals(t, x, th(t))
+            "un Richard Mille" to LyricTheme.WATCH, "mi reloj" to LyricTheme.CLOCK, "another shot" to null, "I drive alone" to LyricTheme.CAR, "fumando solo" to LyricTheme.SMOKE,
+            "un Don Julio" to LyricTheme.DRINK, "en julio" to null, "ven bebé" to null, "Black Label" to LyricTheme.DRINK, "un Moët" to LyricTheme.CHAMPAGNE, "qué frío el hielo" to LyricTheme.SNOW, "fuego lento" to LyricTheme.FIRE, "en la discoteca" to LyricTheme.DISCO)) assertEquals(t, x, th(t))
     }
 }
